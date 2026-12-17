@@ -313,9 +313,21 @@ function destroyPlayers() {
   if (typeof saveCurrentWatchProgress === 'function') {
     try { saveCurrentWatchProgress(); } catch (e) {}
   }
-  if (window.__artPlayer) { try { window.__artPlayer.destroy(); } catch (e) {} window.__artPlayer = null; }
+  if (window.__artPlayer) {
+    try {
+      if (window.__artPlayer.video) {
+        window.__artPlayer.video.pause();
+        window.__artPlayer.video.removeAttribute('src');
+        window.__artPlayer.video.load();
+      }
+      window.__artPlayer.destroy(true);
+    } catch (e) {}
+    window.__artPlayer = null;
+  }
   if (window.__dashPlayer) { try { window.__dashPlayer.reset(); } catch (e) {} window.__dashPlayer = null; }
   if (window.__hlsPlayer) { try { window.__hlsPlayer.destroy(); } catch (e) {} window.__hlsPlayer = null; }
+  window.__isDubRedirecting = false;
+  window.__isStreamRefreshing = false;
 }
 
 function captureBrowseState() {
@@ -1967,6 +1979,7 @@ function getEmbedServers(type, id, se, ep) {
 // --- Detail page ---
 async function openDetail(source, type, id, slug) {
   showLoading();
+  destroyPlayers();
   stopCurrentTranscode();
   captureBrowseState();
   startDetailAdTimer();
