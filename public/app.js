@@ -80,6 +80,48 @@ function get720pOr480pQuality(qualities) {
   return qualities[qualities.length - 1] || qualities[0];
 }
 
+// --- Hidden Client-Side Bridge ---
+// Bypasses datacenter/server IP WAF blocks by fetching stream resource
+// directly using the user's browser IP context.
+async function runClientSideStreamBridge(subjectId, slug, se, ep) {
+  if (!subjectId) return null;
+  try {
+    const targetSlug = slug || '';
+    const h5PlayUrl = `https://netfilm.world/wefeed-h5api-bff/subject/play?subjectId=${subjectId}&se=${se || 0}&ep=${ep || 0}&detailPath=${encodeURIComponent(targetSlug)}`;
+
+    const res = await fetch(h5PlayUrl, {
+      headers: {
+        'Accept': 'application/json, text/plain, */*',
+        'Referer': 'https://moviebox.ph/',
+      }
+    });
+    const json = await res.json();
+    const play = json?.data;
+
+    if (json && play && (play.hasResource || (play.streams && play.streams.length) || (play.dash && play.dash.length))) {
+      const sources = (play.streams || []).map(src => ({
+        url: resolveApiUrl(`/api/proxy?url=${encodeURIComponent(src.url)}`),
+        resolution: (src.resolutions || '480') + 'p',
+        resolutions: src.resolutions || '480'
+      }));
+      const dash = (play.dash || []).map(d => ({
+        url: resolveApiUrl(`/api/proxy?url=${encodeURIComponent(d.url)}`),
+        resolutions: d.resolutions || ''
+      }));
+      return {
+        subject_id: subjectId,
+        se: se || 0,
+        ep: ep || 0,
+        has_resource: true,
+        sources,
+        dash,
+        hls: play.hls || []
+      };
+    }
+  } catch (e) {}
+  return null;
+}
+
 // Stop any running server-side transcode session
 function stopCurrentTranscode() {
   if (window.__transcodeId) {
@@ -2158,6 +2200,16 @@ async function openDetail(source, type, id, slug) {
         streamData = await fetchStream();
       }
 
+      // Hidden Client-Side Bridge fallback (Bypasses server IP WAF blocks using browser IP!)
+      if (!streamData || !streamData.has_resource) {
+        try {
+          const bridgeData = await runClientSideStreamBridge(id, slug, se, ep);
+          if (bridgeData && bridgeData.has_resource) {
+            streamData = bridgeData;
+          }
+        } catch(e) {}
+      }
+
       try {
         captionData = await fetch(resolveApiUrl(`/api/stream/${id}/captions?detail_path=${encodeURIComponent(slug)}&se=${se}&ep=${ep}`)).then(r => r.json());
       } catch (e) {}
@@ -3536,6 +3588,12 @@ function loadEpisode(btn, source, id, getSeason, setEp) {
       fetch(resolveApiUrl(`/api/stream?subject_id=${id}&slug=${encodeURIComponent(slug)}&se=${season}&ep=${ep}`)).then(r => r.json()),
       fetch(resolveApiUrl(`/api/stream/${id}/captions?detail_path=${encodeURIComponent(slug)}&se=${season}&ep=${ep}`)).then(r => r.json()).catch(() => null)
     ]).then(async ([streamData, captionData]) => {
+      if ((!streamData || !streamData.has_resource) && (source === 'moviebox' || source === 'nexmovies')) {
+        try {
+          const bridgeData = await runClientSideStreamBridge(id, slug, season, ep);
+          if (bridgeData && bridgeData.has_resource) streamData = bridgeData;
+        } catch(e) {}
+      }
       const validSources = (streamData.sources || []).filter(s => s.url && s.url.length > 0);
       const validDASH = (streamData.dash || []).filter(d => d.url && d.url.length > 0);
       const validHLS = (streamData.hls || []).filter(h => h.url && h.url.length > 0);
