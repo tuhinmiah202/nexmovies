@@ -2810,7 +2810,22 @@ function initArtPlayer() {
 
   art.on('error', (error) => {
     console.error('ArtPlayer error:', error);
-    refreshExpiredStreamAndResume();
+    const frame = document.getElementById('playerFrame');
+    if (frame && currentDetail) {
+      let tmdbId = currentDetail.id;
+      fetch(`https://api.themoviedb.org/3/search/multi?api_key=2dca580c2a14b55200e784d157207b4d&query=${encodeURIComponent(currentDetail.title || '')}`)
+        .then(r => r.json())
+        .then(data => {
+          const m = (data.results || []).find(it => (it.media_type === 'movie' || it.media_type === 'tv'));
+          if (m) tmdbId = m.id;
+          const servers = getEmbedServers(currentDetail.type === 'tv' ? 'tv' : 'movie', tmdbId);
+          initEmbedPlayer(servers[0].url, servers);
+        })
+        .catch(() => {
+          const servers = getEmbedServers(currentDetail.type === 'tv' ? 'tv' : 'movie', currentDetail.id);
+          initEmbedPlayer(servers[0].url, servers);
+        });
+    }
   });
 
   function applyPendingSeek() {
