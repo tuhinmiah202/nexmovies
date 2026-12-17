@@ -241,6 +241,41 @@ app.get('/api/stream', async (req, res) => {
     }
   } catch (err) {}
 
+  // 3. Fallback to detail post/resource stream extraction (for CAM prints & user uploaded resources)
+  try {
+    const detailRes = await fetch(`${API_URL}/detail/${encodeURIComponent(slug || '')}`).then(r => r.json());
+    const subject = detailRes?.data?.subject;
+    const posts = detailRes?.data?.subject?.postList?.items || [];
+
+    let fallbackVideoUrl = '';
+    if (subject && subject.trailer && subject.trailer.videoAddress && subject.trailer.videoAddress.url) {
+      fallbackVideoUrl = subject.trailer.videoAddress.url;
+    }
+
+    if (!fallbackVideoUrl && posts.length > 0) {
+      for (const p of posts) {
+        if (p.media && p.media.video && p.media.video[0] && p.media.video[0].url) {
+          fallbackVideoUrl = p.media.video[0].url;
+          break;
+        }
+      }
+    }
+
+    if (fallbackVideoUrl) {
+      const host = getHostUrl(req);
+      const proxyUrl = `${host}/api/proxy?url=${encodeURIComponent(fallbackVideoUrl)}`;
+      return res.json({
+        subject_id,
+        se: s,
+        ep: e,
+        has_resource: true,
+        sources: [{ url: proxyUrl, resolution: '480p', label: '480p (CAM)' }],
+        dash: [],
+        hls: []
+      });
+    }
+  } catch (e) {}
+
   res.status(404).json({ error: 'Stream not found' });
 });
 
