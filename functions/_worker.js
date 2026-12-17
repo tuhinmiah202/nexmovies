@@ -54,7 +54,19 @@ export default {
         const slug = url.searchParams.get('slug') || '';
         const se = url.searchParams.get('se') || '0';
         const ep = url.searchParams.get('ep') || '0';
-        targetUrl = `https://moviebox-api-steel.vercel.app/api/stream/${subjectId}?detail_path=${encodeURIComponent(slug)}&se=${se}&ep=${ep}`;
+        const tUrl = `https://moviebox-api-steel.vercel.app/api/stream/${subjectId}?detail_path=${encodeURIComponent(slug)}&se=${se}&ep=${ep}`;
+        try {
+          const res = await fetch(tUrl);
+          const data = await res.json();
+          const host = url.origin;
+          if (data && data.sources) data.sources.forEach(src => { if (src.url) src.url = `${host}/api/proxy?url=${encodeURIComponent(src.url)}`; });
+          if (data && data.dash) data.dash.forEach(d => { if (d.url) d.url = `${host}/api/proxy?url=${encodeURIComponent(d.url)}`; });
+          if (data && data.hls) data.hls.forEach(h => { if (h.url) h.url = `${host}/api/proxy?url=${encodeURIComponent(h.url)}`; });
+          return new Response(JSON.stringify(data), {
+            headers: { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' }
+          });
+        } catch (e) {}
+      }
       } else if (url.pathname.startsWith('/api/proxy')) {
         const proxyUrl = url.searchParams.get('url');
         if (proxyUrl) targetUrl = proxyUrl;
