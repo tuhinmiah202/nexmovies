@@ -68,22 +68,34 @@ app.get('/api/proxy', async (req, res) => {
   const isDownload = download === '1' || !!filename || !!title;
 
   try {
-    const proxyHeaders = { ...CDN_HEADERS };
+    let proxyHeaders = { ...CDN_HEADERS };
     // Pass Range header for both video streaming and multi-threaded/resumable downloads
     if (req.headers.range) {
       proxyHeaders['Range'] = req.headers.range;
     }
 
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 60000);
+    const timeout = setTimeout(() => controller.abort(), 30000);
 
-    const response = await fetch(url, {
+    let response = await fetch(url, {
       headers: proxyHeaders,
       redirect: 'follow',
       agent: (_parsedURL) => _parsedURL.protocol === 'http:' ? httpAgent : httpsAgent,
       signal: controller.signal
     });
     clearTimeout(timeout);
+
+    // If Moviebox CDN returns 429 Too Many Requests or 403 Forbidden, retry immediately with clean headers
+    if (response.status === 429 || response.status === 403) {
+      const retryHeaders = {
+        'User-Agent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_4 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4 Mobile/15E148 Safari/604.1',
+        'Accept': '*/*',
+        'Origin': 'https://moviebox.ph',
+        'Referer': 'https://moviebox.ph/'
+      };
+      if (req.headers.range) retryHeaders['Range'] = req.headers.range;
+      response = await fetch(url, { headers: retryHeaders, redirect: 'follow' });
+    }
 
     if (!response.ok && response.status !== 206) {
       console.error(`CDN Proxy status error: ${response.status} for ${url}`);

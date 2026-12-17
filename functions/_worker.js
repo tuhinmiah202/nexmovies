@@ -77,10 +77,21 @@ export default {
           proxyHeaders.set('Range', request.headers.get('range'));
         }
 
-        const response = await fetch(targetUrl, {
+        let response = await fetch(targetUrl, {
           headers: proxyHeaders,
           redirect: 'follow'
         });
+
+        if (response.status === 429 || response.status === 403) {
+          const retryHeaders = new Headers({
+            'User-Agent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_4 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4 Mobile/15E148 Safari/604.1',
+            'Accept': '*/*',
+            'Origin': 'https://moviebox.ph',
+            'Referer': 'https://moviebox.ph/'
+          });
+          if (request.headers.get('range')) retryHeaders.set('Range', request.headers.get('range'));
+          response = await fetch(targetUrl, { headers: retryHeaders, redirect: 'follow' });
+        }
 
         const newHeaders = new Headers(response.headers);
         newHeaders.set('Access-Control-Allow-Origin', '*');
