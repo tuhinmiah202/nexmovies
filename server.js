@@ -241,22 +241,20 @@ app.get('/api/stream', async (req, res) => {
     }
   } catch (err) {}
 
-  // 3. Fallback to detail post/resource stream extraction (for CAM prints & user uploaded resources)
+  // 3. Fallback to detail post/resource stream extraction (only for full-length video resources > 15 mins)
   try {
     const detailRes = await fetch(`${API_URL}/detail/${encodeURIComponent(slug || '')}`).then(r => r.json());
-    const subject = detailRes?.data?.subject;
     const posts = detailRes?.data?.subject?.postList?.items || [];
 
     let fallbackVideoUrl = '';
-    if (subject && subject.trailer && subject.trailer.videoAddress && subject.trailer.videoAddress.url) {
-      fallbackVideoUrl = subject.trailer.videoAddress.url;
-    }
-
-    if (!fallbackVideoUrl && posts.length > 0) {
+    if (posts.length > 0) {
       for (const p of posts) {
         if (p.media && p.media.video && p.media.video[0] && p.media.video[0].url) {
-          fallbackVideoUrl = p.media.video[0].url;
-          break;
+          const dur = p.media.video[0].duration || 0;
+          if (dur > 900) { // Must be longer than 15 mins (excludes 2-min trailers)
+            fallbackVideoUrl = p.media.video[0].url;
+            break;
+          }
         }
       }
     }
