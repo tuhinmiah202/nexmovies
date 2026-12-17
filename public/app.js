@@ -2214,24 +2214,20 @@ async function openDetail(source, type, id, slug) {
       playerSrc = validHLS[0].url;
       playerType = 'application/x-mpegURL';
       formatLabel = 'HLS Streaming';
-    } else if (!dashEntry) {
+    } else {
       isEmbed = true;
-      formatLabel = 'External Source';
+      formatLabel = 'External Multi-Server';
       let tmdbId = null;
       try {
-        const year = detail.year || '';
-        const tmdbResult = await fetch(`/api/tmdb-id?title=${encodeURIComponent(detail.title)}&year=${year}&type=${type === 'tv' ? 'tv' : 'movie'}`).then(r => r.json());
-        tmdbId = tmdbResult.tmdb_id;
+        const tmdbResult = await fetch(`https://api.themoviedb.org/3/search/multi?api_key=2dca580c2a14b55200e784d157207b4d&query=${encodeURIComponent(detail.title || '')}`).then(r => r.json());
+        const matched = (tmdbResult.results || []).find(it => (it.media_type === 'movie' || it.media_type === 'tv'));
+        if (matched) tmdbId = matched.id;
       } catch (e) {}
 
-      if (tmdbId) {
-        const servers = getEmbedServers(type === 'tv' ? 'tv' : 'movie', tmdbId);
-        playerSrc = servers[0].url;
-        resolutions = servers;
-      } else {
-        playerSrc = `https://www.2embed.cc/embed/${id}`;
-        resolutions = [{ label: 'Server 1', url: playerSrc }];
-      }
+      const targetId = tmdbId || id;
+      const servers = getEmbedServers(type === 'tv' ? 'tv' : 'movie', targetId);
+      playerSrc = servers[0].url;
+      resolutions = servers;
     }
 
     // Merge qualities that only exist in the DASH (the VIP-locked ones) into
