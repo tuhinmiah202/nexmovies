@@ -2802,6 +2802,27 @@ function initArtPlayer() {
   async function refreshExpiredStreamAndResume() {
     if (!currentDetail || window.__isStreamRefreshing) return;
     window.__isStreamRefreshing = true;
+    window.__streamRefreshAttempts = (window.__streamRefreshAttempts || 0) + 1;
+
+    // If stream failed twice or failed to renew, switch automatically to Embed Server!
+    if (window.__streamRefreshAttempts > 1) {
+      window.__streamRefreshAttempts = 0;
+      window.__isStreamRefreshing = false;
+      const frame = document.getElementById('playerFrame');
+      if (frame && currentDetail) {
+        let tmdbId = currentDetail.id;
+        try {
+          const res = await fetch(`https://api.themoviedb.org/3/search/multi?api_key=2dca580c2a14b55200e784d157207b4d&query=${encodeURIComponent(currentDetail.title || '')}`);
+          const data = await res.json();
+          const m = (data.results || []).find(it => (it.media_type === 'movie' || it.media_type === 'tv'));
+          if (m) tmdbId = m.id;
+        } catch(e) {}
+        const servers = getEmbedServers(currentDetail.type === 'tv' ? 'tv' : 'movie', tmdbId);
+        initEmbedPlayer(servers[0].url, servers);
+        return;
+      }
+    }
+
     const currentPos = (art && art.currentTime) ? art.currentTime : 0;
     if (art && art.notice) art.notice.show = '🔄 Renewing stream signature, please wait...';
     try {
@@ -2819,10 +2840,26 @@ function initArtPlayer() {
           if (art && typeof art.switchUrl === 'function') {
             await art.switchUrl(newUrl);
           }
+          window.__isStreamRefreshing = false;
+          return;
         }
       }
     } catch(e) {}
+
+    // Fallback if signature renewal fails: Switch to Embed Server!
     window.__isStreamRefreshing = false;
+    const frame = document.getElementById('playerFrame');
+    if (frame && currentDetail) {
+      let tmdbId = currentDetail.id;
+      try {
+        const res = await fetch(`https://api.themoviedb.org/3/search/multi?api_key=2dca580c2a14b55200e784d157207b4d&query=${encodeURIComponent(currentDetail.title || '')}`);
+        const data = await res.json();
+        const m = (data.results || []).find(it => (it.media_type === 'movie' || it.media_type === 'tv'));
+        if (m) tmdbId = m.id;
+      } catch(e) {}
+      const servers = getEmbedServers(currentDetail.type === 'tv' ? 'tv' : 'movie', tmdbId);
+      initEmbedPlayer(servers[0].url, servers);
+    }
   }
 
   art.on('error', (error) => {
