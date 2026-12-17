@@ -66,11 +66,11 @@ export default {
 
       try {
         const proxyHeaders = new Headers({
-          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36',
+          'User-Agent': 'OkHttp/4.9.0',
           'Accept': '*/*',
           'Accept-Language': 'en-US,en;q=0.9',
-          'Origin': 'https://moviebox.ph',
-          'Referer': 'https://moviebox.ph/'
+          'Origin': 'https://movie-box.co',
+          'Referer': 'https://movie-box.co/'
         });
 
         if (request.headers.get('range')) {
@@ -84,10 +84,10 @@ export default {
 
         if (response.status === 429 || response.status === 403) {
           const retryHeaders = new Headers({
-            'User-Agent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_4 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4 Mobile/15E148 Safari/604.1',
+            'User-Agent': 'OkHttp/4.9.0',
             'Accept': '*/*',
-            'Origin': 'https://moviebox.ph',
-            'Referer': 'https://moviebox.ph/'
+            'Origin': 'https://movie-box.co',
+            'Referer': 'https://movie-box.co/'
           });
           if (request.headers.get('range')) retryHeaders.set('Range', request.headers.get('range'));
           response = await fetch(targetUrl, { headers: retryHeaders, redirect: 'follow' });
