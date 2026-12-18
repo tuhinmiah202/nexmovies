@@ -2432,6 +2432,19 @@ async function openDetail(source, type, id, slug) {
       } catch (e) {}
     }
 
+    // Instant Fallback to Embed Servers if no direct playable stream exists
+    if (!playerSrc) {
+      const se = detail.type === 'tv' ? ((savedProgress && savedProgress.se) || 1) : 0;
+      const ep = detail.type === 'tv' ? ((savedProgress && savedProgress.ep) || 1) : 0;
+      const embedServers = getEmbedServers(detail.type === 'tv' ? 'tv' : 'movie', id || slug, se, ep);
+      if (embedServers && embedServers.length > 0) {
+        isEmbed = true;
+        formatLabel = 'External Multi-Server';
+        playerSrc = embedServers[0].url;
+        resolutions = embedServers;
+      }
+    }
+
     window.__currentStream = {
       src: playerSrc,
       type: playerType,
@@ -2958,28 +2971,11 @@ function initArtPlayer() {
     streamErrorRetryCount++;
 
     const currentPos = (art && art.currentTime) ? art.currentTime : 0;
-    const currentUrl = (art && art.url) ? art.url : '';
 
-    // Step 1: If current URL is a proxied URL (/api/proxy?url=...), try unproxied direct CDN URL
-    if (currentUrl && currentUrl.includes('/api/proxy') && currentUrl.includes('url=')) {
-      try {
-        const directTargetUrl = decodeURIComponent(currentUrl.split('url=')[1].split('&')[0]);
-        if (directTargetUrl && directTargetUrl.startsWith('http')) {
-          if (art && art.notice) art.notice.show = '🔄 Connecting directly to CDN...';
-          if (currentPos > 5) window.__pendingSeek = currentPos;
-          if (art && typeof art.switchUrl === 'function') {
-            await art.switchUrl(directTargetUrl);
-            window.__isStreamRefreshing = false;
-            return;
-          }
-        }
-      } catch (e) {}
-    }
-
-    // Step 2: Try refreshing stream signature / API
-    if (streamErrorRetryCount <= 2) {
-      if (art && art.notice) art.notice.show = '🔄 Reconnecting stream, please wait...';
-      try {
+    try {
+      // Step 1: Try refreshing stream signature / API
+      if (streamErrorRetryCount <= 3) {
+        if (art && art.notice) art.notice.show = '🔄 Reconnecting stream, please wait...';
         const isMovie = currentDetail.type === 'movie';
         const se = isMovie ? 0 : (window.__currentStream?.se || 1);
         const ep = isMovie ? 0 : (window.__currentStream?.ep || 1);
@@ -2992,31 +2988,31 @@ function initArtPlayer() {
             if (currentPos > 5) window.__pendingSeek = currentPos;
             if (art && typeof art.switchUrl === 'function') {
               await art.switchUrl(newUrl);
-              window.__isStreamRefreshing = false;
               return;
             }
           }
         }
-      } catch(e) {}
-    }
-
-    // Step 3: Ultimate Fallback -> Switch to Embed Server so video NEVER fails to play!
-    if (currentDetail && (currentDetail.id || currentDetail.slug)) {
-      if (art && art.notice) art.notice.show = '🔄 Switching to embed server fallback...';
-      const isMovie = currentDetail.type === 'movie';
-      const se = isMovie ? 0 : (window.__currentStream?.se || 1);
-      const ep = isMovie ? 0 : (window.__currentStream?.ep || 1);
-      const targetId = currentDetail.id || currentDetail.slug;
-      const embedServers = getEmbedServers(isMovie ? 'movie' : 'tv', targetId, se, ep);
-      if (embedServers && embedServers.length > 0) {
-        destroyPlayers();
-        initEmbedPlayer(embedServers[0].url, embedServers);
-        window.__isStreamRefreshing = false;
-        return;
       }
-    }
 
-    window.__isStreamRefreshing = false;
+      // Step 2: Ultimate Fallback -> Switch to Embed Server so video NEVER fails to play!
+      if (currentDetail && (currentDetail.id || currentDetail.slug)) {
+        if (art && art.notice) art.notice.show = '🔄 Switching to embed server fallback...';
+        const isMovie = currentDetail.type === 'movie';
+        const se = isMovie ? 0 : (window.__currentStream?.se || 1);
+        const ep = isMovie ? 0 : (window.__currentStream?.ep || 1);
+        const targetId = currentDetail.id || currentDetail.slug;
+        const embedServers = getEmbedServers(isMovie ? 'movie' : 'tv', targetId, se, ep);
+        if (embedServers && embedServers.length > 0) {
+          destroyPlayers();
+          initEmbedPlayer(embedServers[0].url, embedServers);
+          return;
+        }
+      }
+    } catch (e) {
+      console.error('Refresh stream failed:', e);
+    } finally {
+      window.__isStreamRefreshing = false;
+    }
   }
 
   art.on('error', (error) => {
@@ -3786,26 +3782,33 @@ function loadEpisode(btn, source, id, getSeason, setEp) {
         fetch(`/api/tmdb-id?title=${encodeURIComponent(currentDetail?.title || '')}&type=tv`)
           .then(r => r.json())
           .then(tmdbResult => {
-            const tmdbId = tmdbResult.tmdb_id;
-            if (tmdbId) {
-              const servers = getEmbedServers('tv', tmdbId, season, ep);
-              window.__currentStream = {
-                src: servers[0].url,
-                resolutions: servers,
-                isEmbed: true,
-              };
-              if (window.__artPlayer) {
-                window.__artPlayer.destroy();
-                window.__artPlayer = null;
-              }
-              if (window.__dashPlayer) {
-                try { window.__dashPlayer.reset(); } catch (e) {}
-                window.__dashPlayer = null;
-              }
-              initEmbedPlayer(servers[0].url, servers);
-            }
+            const targetId = tmdbResult?.tmdb_id || id || currentDetail?.slug;
+            const servers = getEmbedServers('tv', targetId, season, ep);
+            window.__currentStream = {
+              src: servers[0].url,
+              resolutions: servers,
+              isEmbed: true,
+              se: season,
+              ep: ep,
+            };
+            destroyPlayers();
+            initEmbedPlayer(servers[0].url, servers);
+            setPlayingEpisode(ep);
           })
-          .catch(() => {});
+          .catch(() => {
+            const targetId = id || currentDetail?.slug;
+            const servers = getEmbedServers('tv', targetId, season, ep);
+            window.__currentStream = {
+              src: servers[0].url,
+              resolutions: servers,
+              isEmbed: true,
+              se: season,
+              ep: ep,
+            };
+            destroyPlayers();
+            initEmbedPlayer(servers[0].url, servers);
+            setPlayingEpisode(ep);
+          });
       }
     }).catch(() => {});
   }
