@@ -57,6 +57,59 @@ app.use((req, res, next) => {
   next();
 });
 
+// Helpers to rewrite DASH MPD manifests and HLS playlists so all sub-segment chunks route through /api/proxy
+function rewriteMpdManifest(mpdText, originalUrl, req) {
+  const host = getHostUrl(req);
+  const proxyPrefix = `${host}/api/proxy?url=`;
+
+  let baseUrl = originalUrl;
+  if (baseUrl.includes('?')) baseUrl = baseUrl.split('?')[0];
+  baseUrl = baseUrl.substring(0, baseUrl.lastIndexOf('/') + 1);
+
+  let rewritten = mpdText;
+
+  if (/<BaseURL>/i.test(rewritten)) {
+    rewritten = rewritten.replace(/<BaseURL>([^<]+)<\/BaseURL>/gi, (match, p1) => {
+      let target = p1.trim();
+      if (!target.startsWith('http://') && !target.startsWith('https://')) {
+        try { target = new URL(target, baseUrl).href; } catch (e) {}
+      }
+      return `<BaseURL>${proxyPrefix}${encodeURIComponent(target)}</BaseURL>`;
+    });
+  } else {
+    const proxiedBase = `${proxyPrefix}${encodeURIComponent(baseUrl)}`;
+    if (/<Period/i.test(rewritten)) {
+      rewritten = rewritten.replace(/(<Period[^>]*>)/i, `$1\n    <BaseURL>${proxiedBase}</BaseURL>`);
+    } else if (/<MPD/i.test(rewritten)) {
+      rewritten = rewritten.replace(/(<MPD[^>]*>)/i, `$1\n  <BaseURL>${proxiedBase}</BaseURL>`);
+    }
+  }
+
+  return rewritten;
+}
+
+function rewriteM3u8Playlist(m3u8Text, originalUrl, req) {
+  const host = getHostUrl(req);
+  const proxyPrefix = `${host}/api/proxy?url=`;
+
+  let baseUrl = originalUrl;
+  if (baseUrl.includes('?')) baseUrl = baseUrl.split('?')[0];
+  baseUrl = baseUrl.substring(0, baseUrl.lastIndexOf('/') + 1);
+
+  const lines = m3u8Text.split('\n');
+  const rewrittenLines = lines.map(line => {
+    const trimmed = line.trim();
+    if (!trimmed || trimmed.startsWith('#')) return line;
+    let absoluteUrl = trimmed;
+    if (!trimmed.startsWith('http://') && !trimmed.startsWith('https://')) {
+      try { absoluteUrl = new URL(trimmed, baseUrl).href; } catch (e) {}
+    }
+    return `${proxyPrefix}${encodeURIComponent(absoluteUrl)}`;
+  });
+
+  return rewrittenLines.join('\n');
+}
+
 // --- STABLE VIDEO PROXY WITH HTTPS SSL SUPPORT & DIRECT DOWNLOAD ---
 app.get('/api/proxy', async (req, res) => {
   const { url, download, title, filename } = req.query;
@@ -69,7 +122,6 @@ app.get('/api/proxy', async (req, res) => {
 
   try {
     let proxyHeaders = { ...CDN_HEADERS };
-    // Pass Range header for both video streaming and multi-threaded/resumable downloads
     if (req.headers.range) {
       proxyHeaders['Range'] = req.headers.range;
     }
@@ -85,7 +137,6 @@ app.get('/api/proxy', async (req, res) => {
     });
     clearTimeout(timeout);
 
-    // If Moviebox CDN returns 429 Too Many Requests or 403 Forbidden, retry immediately with clean headers
     if (response.status === 429 || response.status === 403) {
       const retryHeaders = {
         'User-Agent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_4 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4 Mobile/15E148 Safari/604.1',
@@ -106,6 +157,25 @@ app.get('/api/proxy', async (req, res) => {
     res.setHeader('Access-Control-Expose-Headers', '*');
     res.setHeader('Accept-Ranges', 'bytes');
 
+    const contentType = (response.headers.get('content-type') || '').toLowerCase();
+    const isMpd = contentType.includes('dash+xml') || url.includes('.mpd');
+    const isM3u8 = contentType.includes('mpegurl') || url.includes('.m3u8');
+
+    // Intercept and rewrite manifest playlists so sub-segment chunk requests are proxied with CDN headers
+    if (!isDownload && (isMpd || isM3u8)) {
+      const rawText = await response.text();
+      let rewritten = rawText;
+      if (isMpd) {
+        rewritten = rewriteMpdManifest(rawText, url, req);
+        res.setHeader('Content-Type', 'application/dash+xml');
+      } else if (isM3u8) {
+        rewritten = rewriteM3u8Playlist(rawText, url, req);
+        res.setHeader('Content-Type', 'application/x-mpegURL');
+      }
+      res.setHeader('Content-Length', Buffer.byteLength(rewritten, 'utf-8'));
+      return res.status(200).send(rewritten);
+    }
+
     if (response.headers.get('content-length')) res.setHeader('Content-Length', response.headers.get('content-length'));
     if (response.headers.get('content-range')) res.setHeader('Content-Range', response.headers.get('content-range'));
 
@@ -119,11 +189,10 @@ app.get('/api/proxy', async (req, res) => {
       res.setHeader('Content-Disposition', `attachment; filename="${asciiNameWithExt}"; filename*=UTF-8''${encodedUtf8Name}`);
       res.status(response.status === 206 ? 206 : 200);
     } else {
-      if (response.headers.get('content-type')) res.setHeader('Content-Type', response.headers.get('content-type'));
+      if (contentType) res.setHeader('Content-Type', contentType);
       res.status(response.status === 206 ? 206 : 200);
     }
 
-    // Clean up sockets & stream memory on disconnect / finish to prevent Fly hanging
     const cleanup = () => {
       try {
         if (response.body && typeof response.body.destroy === 'function') {
@@ -143,6 +212,34 @@ app.get('/api/proxy', async (req, res) => {
   } catch (e) {
     console.error('Proxy error:', e);
     if (!res.headersSent) res.status(500).send('Proxy failed');
+  }
+});
+
+app.get('/api/dash-manifest', async (req, res) => {
+  const { url } = req.query;
+  if (!url) return res.status(400).json({ error: 'Missing url' });
+  try {
+    const proxyHeaders = { ...CDN_HEADERS };
+    const response = await fetch(url, { headers: proxyHeaders });
+    if (!response.ok) return res.status(404).json({ resolutions: [] });
+    const text = await response.text();
+    const resolutions = [];
+    const matches = text.matchAll(/height="(\d+)"/g);
+    const seen = new Set();
+    for (const m of matches) {
+      const h = parseInt(m[1]);
+      if (h > 0 && !seen.has(h)) {
+        seen.add(h);
+        resolutions.push({ height: h, label: h + 'p' });
+      }
+    }
+    resolutions.sort((a, b) => b.height - a.height);
+    let codec = '';
+    const codecMatch = text.match(/codecs="([^"]+)"/);
+    if (codecMatch) codec = codecMatch[1];
+    res.json({ resolutions, codec });
+  } catch (e) {
+    res.status(500).json({ resolutions: [] });
   }
 });
 
