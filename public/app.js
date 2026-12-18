@@ -80,6 +80,12 @@ function get720pOr480pQuality(qualities) {
   return qualities[qualities.length - 1] || qualities[0];
 }
 
+function getProxyUrl(url) {
+  if (!url) return '';
+  if (url.includes('/api/proxy')) return url;
+  return resolveApiUrl(`/api/proxy?url=${encodeURIComponent(url)}`);
+}
+
 // --- Hidden Client-Side Bridge ---
 // Bypasses datacenter/server IP WAF blocks by fetching stream resource
 // directly using the user's browser IP context.
@@ -104,12 +110,12 @@ async function runClientSideStreamBridge(subjectId, slug, se, ep) {
 
     if (json && play && (play.hasResource || (play.streams && play.streams.length) || (play.dash && play.dash.length))) {
       const sources = (play.streams || []).map(src => ({
-        url: resolveApiUrl(`/api/proxy?url=${encodeURIComponent(src.url)}`),
+        url: getProxyUrl(src.url),
         resolution: (src.resolutions || '480') + 'p',
         resolutions: src.resolutions || '480'
       }));
       const dash = (play.dash || []).map(d => ({
-        url: resolveApiUrl(`/api/proxy?url=${encodeURIComponent(d.url)}`),
+        url: getProxyUrl(d.url),
         resolutions: d.resolutions || ''
       }));
       return {
@@ -2350,10 +2356,7 @@ async function openDetail(source, type, id, slug) {
     const mp4Qualities = validSources.map(s => {
       const parsedH = parseInt(s.resolutions) || parseInt(s.resolution) || parseInt(s.label) || 480;
       const h = isNaN(parsedH) || parsedH <= 0 ? 480 : parsedH;
-      let rawUrl = s.url || '';
-      if (rawUrl && !rawUrl.includes('/api/proxy') && rawUrl.startsWith('http')) {
-        rawUrl = resolveApiUrl(`/api/proxy?url=${encodeURIComponent(rawUrl)}`);
-      }
+      let rawUrl = getProxyUrl(s.url);
       return { height: h, label: (s.resolution || s.label || (h + 'p')), url: rawUrl, kind: 'mp4' };
     }).filter(q => q.url && q.url.length > 0).sort((a, b) => b.height - a.height);
 
@@ -2951,27 +2954,10 @@ function initArtPlayer() {
   async function refreshExpiredStreamAndResume() {
     if (!currentDetail || window.__isStreamRefreshing) return;
 
-    if (streamErrorRetryCount >= 1) {
-      console.warn('Primary stream failed. Instantly switching to backup multi-server player...');
-      streamErrorRetryCount = 0;
-      window.__isStreamRefreshing = false;
-
-      const isTv = currentDetail.type === 'tv';
-      const se = window.__currentStream?.se || 1;
-      const ep = window.__currentStream?.ep || 1;
-      const servers = getEmbedServers(isTv ? 'tv' : 'movie', currentDetail.id || currentDetail.slug, se, ep);
-      if (servers && servers.length > 0) {
-        window.__currentStream = {
-          src: servers[0].url,
-          resolutions: servers,
-          isEmbed: true,
-          se: se,
-          ep: ep,
-        };
-        destroyPlayers();
-        initEmbedPlayer(servers[0].url, servers);
-        return;
-      }
+    if (streamErrorRetryCount >= 3) {
+      console.warn('Max stream reconnect attempts reached (3/3).');
+      if (art && art.notice) art.notice.show = '⚠️ Video connection failed. Please refresh the page.';
+      return;
     }
 
     window.__isStreamRefreshing = true;
@@ -2980,7 +2966,7 @@ function initArtPlayer() {
     const currentPos = (art && art.currentTime) ? art.currentTime : 0;
 
     try {
-      if (art && art.notice) art.notice.show = '🔄 Optimizing playback stream, please wait...';
+      if (art && art.notice) art.notice.show = `🔄 Reconnecting stream (${streamErrorRetryCount}/3)...`;
       const isMovie = currentDetail.type === 'movie';
       const se = isMovie ? 0 : (window.__currentStream?.se || 1);
       const ep = isMovie ? 0 : (window.__currentStream?.ep || 1);
@@ -3004,7 +2990,7 @@ function initArtPlayer() {
     } finally {
       setTimeout(() => {
         window.__isStreamRefreshing = false;
-      }, 2000);
+      }, 3000);
     }
   }
 
@@ -3703,7 +3689,7 @@ function loadEpisode(btn, source, id, getSeason, setEp) {
 
       const mp4Qualities = validSources.map(s => {
         const h = parseInt(s.resolutions) || parseInt(s.resolution) || 0;
-        return { height: h, label: (s.resolution || (h + 'p')), url: `/api/proxy?url=${encodeURIComponent(s.url)}`, kind: 'mp4' };
+        return { height: h, label: (s.resolution || (h + 'p')), url: getProxyUrl(s.url), kind: 'mp4' };
       }).filter(q => q.height > 0).sort((a, b) => b.height - a.height);
 
       let newSrc = '';
