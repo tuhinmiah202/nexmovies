@@ -57,13 +57,18 @@ app.use((req, res, next) => {
   next();
 });
 
-// Helpers to rewrite DASH MPD manifests and HLS playlists so all sub-segment chunks route through /api/proxy
+// Helpers to rewrite DASH MPD manifests and HLS playlists so all sub-segment chunks route through /api/proxy with query parameters (signatures) preserved
 function rewriteMpdManifest(mpdText, originalUrl, req) {
   const host = getHostUrl(req);
   const proxyPrefix = `${host}/api/proxy?url=`;
 
   let baseUrl = originalUrl;
-  if (baseUrl.includes('?')) baseUrl = baseUrl.split('?')[0];
+  let queryParams = '';
+  if (baseUrl.includes('?')) {
+    const qIndex = baseUrl.indexOf('?');
+    queryParams = baseUrl.substring(qIndex);
+    baseUrl = baseUrl.substring(0, qIndex);
+  }
   baseUrl = baseUrl.substring(0, baseUrl.lastIndexOf('/') + 1);
 
   let rewritten = mpdText;
@@ -74,10 +79,14 @@ function rewriteMpdManifest(mpdText, originalUrl, req) {
       if (!target.startsWith('http://') && !target.startsWith('https://')) {
         try { target = new URL(target, baseUrl).href; } catch (e) {}
       }
+      if (queryParams && !target.includes('?')) {
+        target += queryParams;
+      }
       return `<BaseURL>${proxyPrefix}${encodeURIComponent(target)}</BaseURL>`;
     });
   } else {
-    const proxiedBase = `${proxyPrefix}${encodeURIComponent(baseUrl)}`;
+    const fullBaseUrl = baseUrl + queryParams;
+    const proxiedBase = `${proxyPrefix}${encodeURIComponent(fullBaseUrl)}`;
     if (/<Period/i.test(rewritten)) {
       rewritten = rewritten.replace(/(<Period[^>]*>)/i, `$1\n    <BaseURL>${proxiedBase}</BaseURL>`);
     } else if (/<MPD/i.test(rewritten)) {
@@ -93,7 +102,12 @@ function rewriteM3u8Playlist(m3u8Text, originalUrl, req) {
   const proxyPrefix = `${host}/api/proxy?url=`;
 
   let baseUrl = originalUrl;
-  if (baseUrl.includes('?')) baseUrl = baseUrl.split('?')[0];
+  let queryParams = '';
+  if (baseUrl.includes('?')) {
+    const qIndex = baseUrl.indexOf('?');
+    queryParams = baseUrl.substring(qIndex);
+    baseUrl = baseUrl.substring(0, qIndex);
+  }
   baseUrl = baseUrl.substring(0, baseUrl.lastIndexOf('/') + 1);
 
   const lines = m3u8Text.split('\n');
@@ -103,6 +117,9 @@ function rewriteM3u8Playlist(m3u8Text, originalUrl, req) {
     let absoluteUrl = trimmed;
     if (!trimmed.startsWith('http://') && !trimmed.startsWith('https://')) {
       try { absoluteUrl = new URL(trimmed, baseUrl).href; } catch (e) {}
+    }
+    if (queryParams && !absoluteUrl.includes('?')) {
+      absoluteUrl += queryParams;
     }
     return `${proxyPrefix}${encodeURIComponent(absoluteUrl)}`;
   });

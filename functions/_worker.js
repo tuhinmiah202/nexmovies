@@ -1,3 +1,70 @@
+function rewriteMpdManifest(mpdText, originalUrl, host) {
+  const proxyPrefix = `${host}/api/proxy?url=`;
+
+  let baseUrl = originalUrl;
+  let queryParams = '';
+  if (baseUrl.includes('?')) {
+    const qIndex = baseUrl.indexOf('?');
+    queryParams = baseUrl.substring(qIndex);
+    baseUrl = baseUrl.substring(0, qIndex);
+  }
+  baseUrl = baseUrl.substring(0, baseUrl.lastIndexOf('/') + 1);
+
+  let rewritten = mpdText;
+
+  if (/<BaseURL>/i.test(rewritten)) {
+    rewritten = rewritten.replace(/<BaseURL>([^<]+)<\/BaseURL>/gi, (match, p1) => {
+      let target = p1.trim();
+      if (!target.startsWith('http://') && !target.startsWith('https://')) {
+        try { target = new URL(target, baseUrl).href; } catch (e) {}
+      }
+      if (queryParams && !target.includes('?')) {
+        target += queryParams;
+      }
+      return `<BaseURL>${proxyPrefix}${encodeURIComponent(target)}</BaseURL>`;
+    });
+  } else {
+    const fullBaseUrl = baseUrl + queryParams;
+    const proxiedBase = `${proxyPrefix}${encodeURIComponent(fullBaseUrl)}`;
+    if (/<Period/i.test(rewritten)) {
+      rewritten = rewritten.replace(/(<Period[^>]*>)/i, `$1\n    <BaseURL>${proxiedBase}</BaseURL>`);
+    } else if (/<MPD/i.test(rewritten)) {
+      rewritten = rewritten.replace(/(<MPD[^>]*>)/i, `$1\n  <BaseURL>${proxiedBase}</BaseURL>`);
+    }
+  }
+
+  return rewritten;
+}
+
+function rewriteM3u8Playlist(m3u8Text, originalUrl, host) {
+  const proxyPrefix = `${host}/api/proxy?url=`;
+
+  let baseUrl = originalUrl;
+  let queryParams = '';
+  if (baseUrl.includes('?')) {
+    const qIndex = baseUrl.indexOf('?');
+    queryParams = baseUrl.substring(qIndex);
+    baseUrl = baseUrl.substring(0, qIndex);
+  }
+  baseUrl = baseUrl.substring(0, baseUrl.lastIndexOf('/') + 1);
+
+  const lines = m3u8Text.split('\n');
+  const rewrittenLines = lines.map(line => {
+    const trimmed = line.trim();
+    if (!trimmed || trimmed.startsWith('#')) return line;
+    let absoluteUrl = trimmed;
+    if (!trimmed.startsWith('http://') && !trimmed.startsWith('https://')) {
+      try { absoluteUrl = new URL(trimmed, baseUrl).href; } catch (e) {}
+    }
+    if (queryParams && !absoluteUrl.includes('?')) {
+      absoluteUrl += queryParams;
+    }
+    return `${proxyPrefix}${encodeURIComponent(absoluteUrl)}`;
+  });
+
+  return rewrittenLines.join('\n');
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
@@ -66,7 +133,6 @@ export default {
             headers: { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' }
           });
         } catch (e) {}
-      }
       } else if (url.pathname.startsWith('/api/proxy')) {
         const proxyUrl = url.searchParams.get('url');
         if (proxyUrl) targetUrl = proxyUrl;
@@ -110,11 +176,31 @@ export default {
         newHeaders.set('Access-Control-Allow-Methods', 'GET, HEAD, POST, OPTIONS');
         newHeaders.set('Access-Control-Allow-Headers', '*');
 
-        if (url.pathname.startsWith('/api/proxy') && url.searchParams.get('download') === '1') {
+        const isDownload = url.pathname.startsWith('/api/proxy') && url.searchParams.get('download') === '1';
+
+        if (isDownload) {
           const rawTitle = url.searchParams.get('title') || 'video';
           const asciiTitle = rawTitle.replace(/[^\x20-\x7E]/g, '').trim() || 'video';
           newHeaders.set('Content-Type', 'application/octet-stream');
           newHeaders.set('Content-Disposition', `attachment; filename="${asciiTitle}.mp4"; filename*=UTF-8''${encodeURIComponent(rawTitle)}.mp4`);
+          return new Response(response.body, { status: response.status, statusText: response.statusText, headers: newHeaders });
+        }
+
+        const contentType = (response.headers.get('content-type') || '').toLowerCase();
+        const isMpd = contentType.includes('dash+xml') || targetUrl.includes('.mpd');
+        const isM3u8 = contentType.includes('mpegurl') || targetUrl.includes('.m3u8');
+
+        if (isMpd || isM3u8) {
+          const rawText = await response.text();
+          let rewritten = rawText;
+          if (isMpd) {
+            rewritten = rewriteMpdManifest(rawText, targetUrl, url.origin);
+            newHeaders.set('Content-Type', 'application/dash+xml');
+          } else if (isM3u8) {
+            rewritten = rewriteM3u8Playlist(rawText, targetUrl, url.origin);
+            newHeaders.set('Content-Type', 'application/x-mpegURL');
+          }
+          return new Response(rewritten, { status: response.status, statusText: response.statusText, headers: newHeaders });
         }
 
         return new Response(response.body, {

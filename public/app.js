@@ -2936,13 +2936,20 @@ function initArtPlayer() {
   let streamErrorRetryCount = 0;
   async function refreshExpiredStreamAndResume() {
     if (!currentDetail || window.__isStreamRefreshing) return;
+
+    if (streamErrorRetryCount >= 3) {
+      console.warn('Max stream reconnect attempts reached (3/3). Stopping loop.');
+      if (art && art.notice) art.notice.show = '⚠️ Stream connection issue. Try selecting another quality or server.';
+      return;
+    }
+
     window.__isStreamRefreshing = true;
     streamErrorRetryCount++;
 
     const currentPos = (art && art.currentTime) ? art.currentTime : 0;
 
     try {
-      if (art && art.notice) art.notice.show = '🔄 Reconnecting API stream, please wait...';
+      if (art && art.notice) art.notice.show = `🔄 Reconnecting API stream (${streamErrorRetryCount}/3)...`;
       const isMovie = currentDetail.type === 'movie';
       const se = isMovie ? 0 : (window.__currentStream?.se || 1);
       const ep = isMovie ? 0 : (window.__currentStream?.ep || 1);
@@ -2964,9 +2971,15 @@ function initArtPlayer() {
     } catch (e) {
       console.error('Refresh stream failed:', e);
     } finally {
-      window.__isStreamRefreshing = false;
+      setTimeout(() => {
+        window.__isStreamRefreshing = false;
+      }, 3000);
     }
   }
+
+  art.on('video:playing', () => {
+    streamErrorRetryCount = 0;
+  });
 
   art.on('error', (error) => {
     console.error('ArtPlayer error:', error);
@@ -3668,19 +3681,19 @@ function loadEpisode(btn, source, id, getSeason, setEp) {
       let resolutions = [];
       let qualityPlan = [];
 
-      if (dashPlayable) {
-        newSrc = dashEntry.url;
-        newType = 'application/dash+xml';
-        isDASH = true;
-        resolutions = (window.__dashManifest?.resolutions || []);
-        qualityPlan = resolutions.map(r => ({ height: parseInt(r.height) || 0, label: r.label || r.height + 'p', kind: 'dash', url: '' }));
-      } else if (mp4Qualities.length > 0) {
+      if (mp4Qualities.length > 0) {
         const defaultQuality = get720pOr480pQuality(mp4Qualities);
         newSrc = defaultQuality.url;
         newType = 'video/mp4';
         resolutions = mp4Qualities.map(q => ({ height: q.height, label: q.label, url: q.url }));
         qualityPlan = mp4Qualities.map(q => ({ ...q }));
-      } else if (validHLS.length > 0 && !dashEntry) {
+      } else if (dashPlayable) {
+        newSrc = dashEntry.url;
+        newType = 'application/dash+xml';
+        isDASH = true;
+        resolutions = (window.__dashManifest?.resolutions || []);
+        qualityPlan = resolutions.map(r => ({ height: parseInt(r.height) || 0, label: r.label || r.height + 'p', kind: 'dash', url: '' }));
+      } else if (validHLS.length > 0) {
         newSrc = validHLS[0].url;
         newType = 'application/x-mpegURL';
       }
