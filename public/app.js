@@ -2020,7 +2020,6 @@ function getEmbedServers(type, id, se, ep) {
 
 // --- Detail page ---
 async function openDetail(source, type, id, slug) {
-  showLoading();
   destroyPlayers();
   stopCurrentTranscode();
   captureBrowseState();
@@ -2031,7 +2030,38 @@ async function openDetail(source, type, id, slug) {
     history.pushState({ detail: id }, "");
   }
 
-  contentArea.innerHTML = '';
+  // Instant Skeleton Render (Zero Black Screen Delay!)
+  const card = document.querySelector(`.movie-card[data-id="${id}"]`) || document.querySelector(`.movie-card[data-slug="${slug}"]`);
+  const initialTitle = card ? (card.querySelector('.card-title')?.textContent || '') : (slug ? slug.replace(/-/g, ' ') : '');
+
+  contentArea.innerHTML = `
+    <div class="detail-page">
+      <div class="detail-nav-row">
+        <button class="back-btn detail-back-btn" onclick="detailBack()">
+          <svg viewBox="0 0 24 24" fill="currentColor" width="16" height="16"><path d="M15.41 7.41L14 6l-6 6 6 6 1.41-1.41L10.83 12z"/></svg>
+          Back
+        </button>
+      </div>
+      <div class="detail-top">
+        <div class="detail-player-wrap">
+          <div class="buffer-tip-banner">💡 বেশি বাফার বা লোডিং হলে পেজটি একবার রিফ্রেশ দিন</div>
+          <div class="player-wrap">
+            <div class="player-frame" id="playerFrame">
+              <div id="artplayer-app" class="skeleton-player" style="aspect-ratio:16/9;background:#111;display:flex;align-items:center;justify-content:center;color:#888;">
+                <div class="spinner"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div id="resourcesContainer" class="detail-resources"></div>
+      </div>
+      <div class="detail-info">
+        <div class="detail-title-row">
+          <h1 id="detailTitle">${esc(initialTitle || 'Loading...')}</h1>
+        </div>
+      </div>
+    </div>`;
+  hideLoading();
 
   try {
     let detail = null;
@@ -2852,28 +2882,9 @@ function initArtPlayer() {
   }
 
   async function refreshExpiredStreamAndResume() {
-    if (!currentDetail || window.__isStreamRefreshing) return;
+    // Only attempt signature renewal if video was actively playing for > 60s and URL expired
+    if (!currentDetail || window.__isStreamRefreshing || !art || art.currentTime < 60) return;
     window.__isStreamRefreshing = true;
-    window.__streamRefreshAttempts = (window.__streamRefreshAttempts || 0) + 1;
-
-    // If stream failed twice or failed to renew, switch automatically to Embed Server!
-    if (window.__streamRefreshAttempts > 1) {
-      window.__streamRefreshAttempts = 0;
-      window.__isStreamRefreshing = false;
-      const frame = document.getElementById('playerFrame');
-      if (frame && currentDetail) {
-        let tmdbId = currentDetail.id;
-        try {
-          const res = await fetch(`https://api.themoviedb.org/3/search/multi?api_key=2dca580c2a14b55200e784d157207b4d&query=${encodeURIComponent(currentDetail.title || '')}`);
-          const data = await res.json();
-          const m = (data.results || []).find(it => (it.media_type === 'movie' || it.media_type === 'tv'));
-          if (m) tmdbId = m.id;
-        } catch(e) {}
-        const servers = getEmbedServers(currentDetail.type === 'tv' ? 'tv' : 'movie', tmdbId);
-        initEmbedPlayer(servers[0].url, servers);
-        return;
-      }
-    }
 
     const currentPos = (art && art.currentTime) ? art.currentTime : 0;
     if (art && art.notice) art.notice.show = '🔄 Renewing stream signature, please wait...';
@@ -2898,25 +2909,14 @@ function initArtPlayer() {
       }
     } catch(e) {}
 
-    // Fallback if signature renewal fails: Switch to Embed Server!
     window.__isStreamRefreshing = false;
-    const frame = document.getElementById('playerFrame');
-    if (frame && currentDetail) {
-      let tmdbId = currentDetail.id;
-      try {
-        const res = await fetch(`https://api.themoviedb.org/3/search/multi?api_key=2dca580c2a14b55200e784d157207b4d&query=${encodeURIComponent(currentDetail.title || '')}`);
-        const data = await res.json();
-        const m = (data.results || []).find(it => (it.media_type === 'movie' || it.media_type === 'tv'));
-        if (m) tmdbId = m.id;
-      } catch(e) {}
-      const servers = getEmbedServers(currentDetail.type === 'tv' ? 'tv' : 'movie', tmdbId);
-      initEmbedPlayer(servers[0].url, servers);
-    }
   }
 
   art.on('error', (error) => {
     console.error('ArtPlayer error:', error);
-    refreshExpiredStreamAndResume();
+    if (art && art.currentTime > 60) {
+      refreshExpiredStreamAndResume();
+    }
   });
 
   function applyPendingSeek() {
