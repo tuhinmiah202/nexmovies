@@ -2872,15 +2872,13 @@ function initArtPlayer() {
     });
   }
 
-  let streamErrorRetryCount = 0;
   async function refreshExpiredStreamAndResume() {
-    if (!currentDetail || window.__isStreamRefreshing) return;
-    if (streamErrorRetryCount > 3) return;
+    // Only attempt signature renewal if video was actively playing for > 60s and URL expired
+    if (!currentDetail || window.__isStreamRefreshing || !art || art.currentTime < 60) return;
     window.__isStreamRefreshing = true;
-    streamErrorRetryCount++;
 
     const currentPos = (art && art.currentTime) ? art.currentTime : 0;
-    if (art && art.notice) art.notice.show = '🔄 Reconnecting stream, please wait...';
+    if (art && art.notice) art.notice.show = '🔄 Renewing stream signature, please wait...';
     try {
       const isMovie = currentDetail.type === 'movie';
       const se = isMovie ? 0 : (window.__currentStream?.se || 1);
@@ -2888,20 +2886,16 @@ function initArtPlayer() {
       const res = await fetch(resolveApiUrl(`/api/stream?subject_id=${currentDetail.id}&slug=${encodeURIComponent(currentDetail.slug)}&se=${se}&ep=${ep}`));
       const data = await res.json();
       if (data && data.has_resource) {
-        const mp4s = (data.sources || []).map(s => {
-          let rawUrl = s.url || '';
-          if (rawUrl && !rawUrl.includes('/api/proxy') && rawUrl.startsWith('http')) {
-            rawUrl = resolveApiUrl(`/api/proxy?url=${encodeURIComponent(rawUrl)}`);
-          }
-          return { height: parseInt(s.resolution) || 480, url: rawUrl };
-        }).filter(s => s.url);
-
-        if (mp4s.length) {
-          const defaultQual = get720pOr480pQuality(mp4s);
-          if (currentPos > 5) window.__pendingSeek = currentPos;
+        const mp4s = (data.sources || []).filter(s => s.url);
+        const dashes = (data.dash || []).filter(d => d.url);
+        let newUrl = mp4s.length ? mp4s[0].url : (dashes.length ? dashes[0].url : null);
+        if (newUrl) {
+          window.__pendingSeek = currentPos;
           if (art && typeof art.switchUrl === 'function') {
-            await art.switchUrl(defaultQual.url);
+            await art.switchUrl(newUrl);
           }
+          window.__isStreamRefreshing = false;
+          return;
         }
       }
     } catch(e) {}
