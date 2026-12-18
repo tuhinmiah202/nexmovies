@@ -2217,32 +2217,16 @@ async function openDetail(source, type, id, slug) {
           if (data && data.has_resource && (data.sources?.length || data.dash?.length || data.hls?.length)) {
             return data;
           }
-          if ((!data || !data.has_resource) && se !== 0) {
-            const fallbackRes = await fetch(resolveApiUrl(`/api/stream?subject_id=${id}&slug=${encodeURIComponent(slug)}&se=0&ep=0`));
-            const fallbackData = await fallbackRes.json();
-            if (fallbackData && fallbackData.has_resource && (fallbackData.sources?.length || fallbackData.dash?.length || fallbackData.hls?.length)) {
-              return fallbackData;
-            }
-          }
         } catch (e) {}
+        // Instant Client-Side Bridge Fallback (Zero delays!)
+        try {
+          const bridgeData = await runClientSideStreamBridge(id, slug, se, ep);
+          if (bridgeData && bridgeData.has_resource) return bridgeData;
+        } catch(e) {}
         return null;
       };
 
       streamData = await fetchStream();
-      if (!streamData) {
-        await new Promise(r => setTimeout(r, 600));
-        streamData = await fetchStream();
-      }
-
-      // Hidden Client-Side Bridge fallback (Bypasses server IP WAF blocks using browser IP!)
-      if (!streamData || !streamData.has_resource) {
-        try {
-          const bridgeData = await runClientSideStreamBridge(id, slug, se, ep);
-          if (bridgeData && bridgeData.has_resource) {
-            streamData = bridgeData;
-          }
-        } catch(e) {}
-      }
 
       try {
         captionData = await fetch(resolveApiUrl(`/api/stream/${id}/captions?detail_path=${encodeURIComponent(slug)}&se=${se}&ep=${ep}`)).then(r => r.json());
@@ -2651,7 +2635,11 @@ async function openDetail(source, type, id, slug) {
     hideLoading();
   } catch (e) {
     console.error('Detail error:', e);
-    contentArea.innerHTML = '<div class="no-results"><p>Failed to load</p></div>';
+    const frame = document.getElementById('playerFrame');
+    if (frame) {
+      const servers = getEmbedServers(type === 'tv' ? 'tv' : 'movie', id);
+      initEmbedPlayer(servers[0].url, servers);
+    }
     hideLoading();
   }
 }
