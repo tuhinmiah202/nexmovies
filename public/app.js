@@ -2866,6 +2866,20 @@ function initArtPlayer() {
       const dashPlayer = dashjs.MediaPlayer().create();
       window.__dashPlayer = dashPlayer;
 
+      dashPlayer.extend("RequestModifier", function () {
+        return {
+          modifyRequestHeader: function (xhr) {
+            return xhr;
+          },
+          modifyRequestURL: function (url) {
+            if (url && !url.includes('/api/proxy') && (url.startsWith('http://') || url.startsWith('https://'))) {
+              return resolveApiUrl(`/api/proxy?url=${encodeURIComponent(url)}`);
+            }
+            return url;
+          }
+        };
+      }, true);
+
       dashPlayer.updateSettings({
         streaming: {
           abr: {
@@ -2937,10 +2951,27 @@ function initArtPlayer() {
   async function refreshExpiredStreamAndResume() {
     if (!currentDetail || window.__isStreamRefreshing) return;
 
-    if (streamErrorRetryCount >= 3) {
-      console.warn('Max stream reconnect attempts reached (3/3). Stopping loop.');
-      if (art && art.notice) art.notice.show = '⚠️ Stream connection issue. Try selecting another quality or server.';
-      return;
+    if (streamErrorRetryCount >= 2) {
+      console.warn('Max stream reconnect attempts reached (2/2). Switching to backup player...');
+      streamErrorRetryCount = 0;
+      window.__isStreamRefreshing = false;
+
+      const isTv = currentDetail.type === 'tv';
+      const se = window.__currentStream?.se || 1;
+      const ep = window.__currentStream?.ep || 1;
+      const servers = getEmbedServers(isTv ? 'tv' : 'movie', currentDetail.id || currentDetail.slug, se, ep);
+      if (servers && servers.length > 0) {
+        window.__currentStream = {
+          src: servers[0].url,
+          resolutions: servers,
+          isEmbed: true,
+          se: se,
+          ep: ep,
+        };
+        destroyPlayers();
+        initEmbedPlayer(servers[0].url, servers);
+        return;
+      }
     }
 
     window.__isStreamRefreshing = true;
@@ -2949,7 +2980,7 @@ function initArtPlayer() {
     const currentPos = (art && art.currentTime) ? art.currentTime : 0;
 
     try {
-      if (art && art.notice) art.notice.show = `🔄 Reconnecting API stream (${streamErrorRetryCount}/3)...`;
+      if (art && art.notice) art.notice.show = `🔄 Reconnecting stream (${streamErrorRetryCount}/2)...`;
       const isMovie = currentDetail.type === 'movie';
       const se = isMovie ? 0 : (window.__currentStream?.se || 1);
       const ep = isMovie ? 0 : (window.__currentStream?.ep || 1);

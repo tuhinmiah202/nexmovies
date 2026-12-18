@@ -1,6 +1,4 @@
 function rewriteMpdManifest(mpdText, originalUrl, host) {
-  const proxyPrefix = `${host}/api/proxy?url=`;
-
   let baseUrl = originalUrl;
   let queryParams = '';
   if (baseUrl.includes('?')) {
@@ -21,15 +19,14 @@ function rewriteMpdManifest(mpdText, originalUrl, host) {
       if (queryParams && !target.includes('?')) {
         target += queryParams;
       }
-      return `<BaseURL>${proxyPrefix}${encodeURIComponent(target)}</BaseURL>`;
+      return `<BaseURL>${target}</BaseURL>`;
     });
   } else {
     const fullBaseUrl = baseUrl + queryParams;
-    const proxiedBase = `${proxyPrefix}${encodeURIComponent(fullBaseUrl)}`;
     if (/<Period/i.test(rewritten)) {
-      rewritten = rewritten.replace(/(<Period[^>]*>)/i, `$1\n    <BaseURL>${proxiedBase}</BaseURL>`);
+      rewritten = rewritten.replace(/(<Period[^>]*>)/i, `$1\n    <BaseURL>${fullBaseUrl}</BaseURL>`);
     } else if (/<MPD/i.test(rewritten)) {
-      rewritten = rewritten.replace(/(<MPD[^>]*>)/i, `$1\n  <BaseURL>${proxiedBase}</BaseURL>`);
+      rewritten = rewritten.replace(/(<MPD[^>]*>)/i, `$1\n  <BaseURL>${fullBaseUrl}</BaseURL>`);
     }
   }
 
