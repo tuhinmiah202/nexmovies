@@ -2905,11 +2905,7 @@ function initArtPlayer() {
 
   art.on('error', (error) => {
     console.error('ArtPlayer error:', error);
-    // Smoothly fallback to Embed Server on playback error
-    if (currentDetail && currentDetail.id) {
-      const servers = getEmbedServers(currentDetail.type === 'tv' ? 'tv' : 'movie', currentDetail.id);
-      initEmbedPlayer(servers[0].url, servers);
-    }
+    refreshExpiredStreamAndResume();
   });
 
   function applyPendingSeek() {
