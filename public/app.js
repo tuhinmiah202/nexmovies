@@ -587,33 +587,111 @@ async function apiFetch(url) {
     const res = await fetch(fullUrl);
     const data = await res.json();
 
-    if (url.startsWith('/api/detail')) {
-      const s = data?.data?.subject;
-      if (s) {
+    // Normalize /api/home response
+    if (url.startsWith('/api/home')) {
+      if (Array.isArray(data.sections)) {
         return {
-          id: s.subjectId, title: s.title, poster: s.cover?.url, backdrop: s.stills?.url || s.cover?.url,
-          year: s.releaseDate?.substring(0,4), rating: s.imdbRatingValue, overview: s.description,
-          genres: s.genre ? s.genre.split(',').map(g=>g.trim()) : [], type: s.subjectType === 2 ? 'tv' : 'movie',
-          slug: s.detailPath, source: 'nexmovies', resource: data.data.resource || {}, dubs: s.dubs || []
+          sections: data.sections.map(s => ({
+            title: s.title || s.section || 'Section',
+            items: (s.items || []).map(it => ({
+              id: String(it.id || it.subject_id || ''),
+              title: it.title || it.name || '',
+              poster: it.poster || it.poster_url || '',
+              slug: it.slug || '',
+              badge: it.badge || '',
+              source: 'nexmovies',
+              type: it.type || (it.subject_type === 2 ? 'tv' : 'movie'),
+              backdrop: it.backdrop || it.image_url || it.poster_url || '',
+              rating: it.rating || ''
+            }))
+          }))
         };
       }
     }
+
+    // Normalize category lists
+    if (url.startsWith('/api/recent-movies') || url.startsWith('/api/movies') || url.startsWith('/api/tv-series') || url.startsWith('/api/animation') || url.startsWith('/api/ranking') || url.startsWith('/api/top-imdb') || url.startsWith('/api/dubbed') || url.startsWith('/api/genre')) {
+      if (Array.isArray(data.items)) {
+        return {
+          items: data.items.map(it => ({
+            id: String(it.id || it.subject_id || ''),
+            title: it.title || it.name || '',
+            poster: it.poster || it.poster_url || '',
+            slug: it.slug || '',
+            badge: it.badge || '',
+            source: 'nexmovies',
+            type: it.type || (it.subject_type === 2 ? 'tv' : 'movie'),
+            backdrop: it.backdrop || it.image_url || it.poster_url || '',
+            rating: it.rating || '',
+            year: it.year || ''
+          })),
+          hasMore: data.hasMore || false,
+          page: data.page || 1
+        };
+      }
+    }
+
+    if (url.startsWith('/api/detail')) {
+      const s = data?.data?.subject || data;
+      if (s && (s.title || s.subjectId || s.id)) {
+        return {
+          id: s.id || s.subjectId,
+          title: s.title,
+          poster: s.poster || s.cover?.url,
+          backdrop: s.backdrop || s.stills?.url || s.cover?.url,
+          year: s.year || s.releaseDate?.substring(0,4),
+          rating: s.rating || s.imdbRatingValue,
+          overview: s.overview || s.description,
+          genres: s.genres || (s.genre ? s.genre.split(',').map(g=>g.trim()) : []),
+          type: s.type || (s.subjectType === 2 ? 'tv' : 'movie'),
+          slug: s.slug || s.detailPath,
+          source: s.source || 'nexmovies',
+          resource: s.resource || data?.data?.resource || {},
+          dubs: s.dubs || []
+        };
+      }
+    }
+
     if (url.startsWith('/api/search?')) {
       if (Array.isArray(data.movies)) {
         return data;
       }
-      return { movies: (data.items || []).map(it => ({ id: it.subject_id, title: it.name, poster: it.poster_url, slug: it.slug, source: 'nexmovies', type: it.subject_type === 2 ? 'tv' : 'movie' })) };
+      return {
+        movies: (data.items || []).map(it => ({
+          id: String(it.id || it.subject_id || ''),
+          title: it.title || it.name || '',
+          poster: it.poster || it.poster_url || '',
+          slug: it.slug || '',
+          source: 'nexmovies',
+          type: it.type || (it.subject_type === 2 ? 'tv' : 'movie')
+        }))
+      };
     }
+
     if (url.startsWith('/api/section?')) {
       const target = (new URLSearchParams(url.split('?')[1] || '').get('name') || '').toLowerCase();
-      const sec = (data.sections || []).find(s => s.section && s.section.toLowerCase().includes(target));
-      return { title: sec?.section || 'Section', items: sec?.items || [], hasMore: false };
+      const sec = (data.sections || []).find(s => (s.section && s.section.toLowerCase().includes(target)) || (s.title && s.title.toLowerCase().includes(target)));
+      return {
+        title: sec?.title || sec?.section || 'Section',
+        items: (sec?.items || []).map(it => ({
+          id: String(it.id || it.subject_id || ''),
+          title: it.title || it.name || '',
+          poster: it.poster || it.poster_url || '',
+          slug: it.slug || '',
+          badge: it.badge || '',
+          source: 'nexmovies',
+          type: it.type || (it.subject_type === 2 ? 'tv' : 'movie'),
+          backdrop: it.backdrop || it.image_url || it.poster_url || '',
+          rating: it.rating || ''
+        })),
+        hasMore: false
+      };
     }
 
     return data;
   } catch (e) {
     console.error('API error:', url, e);
-    return { movies: [] };
+    return { sections: [], items: [], movies: [] };
   }
 }
 
@@ -2872,13 +2950,15 @@ function initArtPlayer() {
     });
   }
 
+  let streamErrorRetryCount = 0;
   async function refreshExpiredStreamAndResume() {
-    // Only attempt signature renewal if video was actively playing for > 60s and URL expired
-    if (!currentDetail || window.__isStreamRefreshing || !art || art.currentTime < 60) return;
+    if (!currentDetail || window.__isStreamRefreshing) return;
+    if (streamErrorRetryCount > 3) return;
     window.__isStreamRefreshing = true;
+    streamErrorRetryCount++;
 
     const currentPos = (art && art.currentTime) ? art.currentTime : 0;
-    if (art && art.notice) art.notice.show = '🔄 Renewing stream signature, please wait...';
+    if (art && art.notice) art.notice.show = '🔄 Reconnecting stream, please wait...';
     try {
       const isMovie = currentDetail.type === 'movie';
       const se = isMovie ? 0 : (window.__currentStream?.se || 1);
@@ -2890,7 +2970,10 @@ function initArtPlayer() {
         const dashes = (data.dash || []).filter(d => d.url);
         let newUrl = mp4s.length ? mp4s[0].url : (dashes.length ? dashes[0].url : null);
         if (newUrl) {
-          window.__pendingSeek = currentPos;
+          if (newUrl && !newUrl.includes('/api/proxy') && newUrl.startsWith('http')) {
+            newUrl = resolveApiUrl(`/api/proxy?url=${encodeURIComponent(newUrl)}`);
+          }
+          if (currentPos > 5) window.__pendingSeek = currentPos;
           if (art && typeof art.switchUrl === 'function') {
             await art.switchUrl(newUrl);
           }
