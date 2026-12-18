@@ -2951,8 +2951,8 @@ function initArtPlayer() {
   async function refreshExpiredStreamAndResume() {
     if (!currentDetail || window.__isStreamRefreshing) return;
 
-    if (streamErrorRetryCount >= 2) {
-      console.warn('Max stream reconnect attempts reached (2/2). Switching to backup player...');
+    if (streamErrorRetryCount >= 1) {
+      console.warn('Primary stream failed. Instantly switching to backup multi-server player...');
       streamErrorRetryCount = 0;
       window.__isStreamRefreshing = false;
 
@@ -2980,7 +2980,7 @@ function initArtPlayer() {
     const currentPos = (art && art.currentTime) ? art.currentTime : 0;
 
     try {
-      if (art && art.notice) art.notice.show = `🔄 Reconnecting stream (${streamErrorRetryCount}/2)...`;
+      if (art && art.notice) art.notice.show = '🔄 Optimizing playback stream, please wait...';
       const isMovie = currentDetail.type === 'movie';
       const se = isMovie ? 0 : (window.__currentStream?.se || 1);
       const ep = isMovie ? 0 : (window.__currentStream?.ep || 1);
@@ -3004,7 +3004,7 @@ function initArtPlayer() {
     } finally {
       setTimeout(() => {
         window.__isStreamRefreshing = false;
-      }, 3000);
+      }, 2000);
     }
   }
 

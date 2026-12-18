@@ -118,18 +118,91 @@ export default {
         const slug = url.searchParams.get('slug') || '';
         const se = url.searchParams.get('se') || '0';
         const ep = url.searchParams.get('ep') || '0';
-        const tUrl = `https://moviebox-api-steel.vercel.app/api/stream/${subjectId}?detail_path=${encodeURIComponent(slug)}&se=${se}&ep=${ep}`;
-        try {
-          const res = await fetch(tUrl);
-          const data = await res.json();
-          const host = url.origin;
-          if (data && data.sources) data.sources.forEach(src => { if (src.url) src.url = `${host}/api/proxy?url=${encodeURIComponent(src.url)}`; });
-          if (data && data.dash) data.dash.forEach(d => { if (d.url) d.url = `${host}/api/proxy?url=${encodeURIComponent(d.url)}`; });
-          if (data && data.hls) data.hls.forEach(h => { if (h.url) h.url = `${host}/api/proxy?url=${encodeURIComponent(h.url)}`; });
+        const host = url.origin;
+
+        async function fetchBackendStream(sVal, eVal) {
+          try {
+            const tUrl = `https://moviebox-api-steel.vercel.app/api/stream/${subjectId}?detail_path=${encodeURIComponent(slug)}&se=${sVal}&ep=${eVal}`;
+            const res = await fetch(tUrl);
+            return await res.json();
+          } catch (e) { return null; }
+        }
+
+        let data = await fetchBackendStream(se, ep);
+        let hasSources = Array.isArray(data?.sources) && data.sources.length > 0;
+        let hasDash = Array.isArray(data?.dash) && data.dash.length > 0;
+        let hasHls = Array.isArray(data?.hls) && data.hls.length > 0;
+
+        if (!data || !data.has_resource || (!hasSources && !hasDash && !hasHls)) {
+          const altS = String(se) === '0' ? '1' : '0';
+          const altE = String(ep) === '0' ? '1' : '0';
+          const altData = await fetchBackendStream(altS, altE);
+          const altSources = Array.isArray(altData?.sources) && altData.sources.length > 0;
+          const altDash = Array.isArray(altData?.dash) && altData.dash.length > 0;
+          const altHls = Array.isArray(altData?.hls) && altData.hls.length > 0;
+          if (altData && altData.has_resource && (altSources || altDash || altHls)) {
+            data = altData;
+            hasSources = altSources;
+            hasDash = altDash;
+            hasHls = altHls;
+          }
+        }
+
+        if (data && data.has_resource && (hasSources || hasDash || hasHls)) {
+          if (data.sources) data.sources.forEach(src => { if (src.url) src.url = `${host}/api/proxy?url=${encodeURIComponent(src.url)}`; });
+          if (data.dash) data.dash.forEach(d => { if (d.url) d.url = `${host}/api/proxy?url=${encodeURIComponent(d.url)}`; });
+          if (data.hls) data.hls.forEach(h => { if (h.url) h.url = `${host}/api/proxy?url=${encodeURIComponent(h.url)}`; });
           return new Response(JSON.stringify(data), {
             headers: { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' }
           });
-        } catch (e) {}
+        }
+
+        // Direct Fallback to netfilm
+        try {
+          const netfilmUrl = `https://netfilm.world/wefeed-h5api-bff/subject/play?subjectId=${subjectId}&se=${se}&ep=${ep}&detailPath=${encodeURIComponent(slug)}`;
+          const netfilmRes = await fetch(netfilmUrl, {
+            headers: {
+              'User-Agent': 'OkHttp/4.9.0',
+              'Origin': 'https://moviebox.ph',
+              'Referer': 'https://moviebox.ph/'
+            }
+          }).then(r => r.json());
+          const play = netfilmRes?.data;
+          const hasStreams = Array.isArray(play?.streams) && play.streams.length > 0;
+          const hasDash = Array.isArray(play?.dash) && play.dash.length > 0;
+          if (netfilmRes && play && (hasStreams || hasDash)) {
+            const sources = (play.streams || []).map(src => ({ ...src, url: `${host}/api/proxy?url=${encodeURIComponent(src.url)}`, resolution: (src.resolutions || '') + 'p' }));
+            const dash = (play.dash || []).map(d => ({ ...d, url: `${host}/api/proxy?url=${encodeURIComponent(d.url)}` }));
+            return new Response(JSON.stringify({ subject_id: subjectId, se, ep, has_resource: true, sources, dash, hls: play.hls || [] }), {
+              headers: { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' }
+            });
+          }
+        } catch(e) {}
+
+        // Fallback to detail postList extraction
+        try {
+          const detailRes = await fetch(`https://moviebox-api-steel.vercel.app/detail/${encodeURIComponent(slug)}`).then(r => r.json());
+          const posts = detailRes?.data?.subject?.postList?.items || [];
+          let fallbackVideoUrl = '';
+          for (const p of posts) {
+            if (p.media?.video?.[0]?.url && (p.media.video[0].duration || 0) > 900) {
+              fallbackVideoUrl = p.media.video[0].url;
+              break;
+            }
+          }
+          if (fallbackVideoUrl) {
+            const proxyUrl = `${host}/api/proxy?url=${encodeURIComponent(fallbackVideoUrl)}`;
+            return new Response(JSON.stringify({
+              subject_id: subjectId, se, ep, has_resource: true,
+              sources: [{ url: proxyUrl, resolution: '480p', label: '480p (CAM)' }], dash: [], hls: []
+            }), { headers: { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' } });
+          }
+        } catch(e) {}
+
+        return new Response(JSON.stringify({ error: 'Stream not found' }), {
+          status: 404,
+          headers: { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' }
+        });
       } else if (url.pathname.startsWith('/api/proxy')) {
         const proxyUrl = url.searchParams.get('url');
         if (proxyUrl) targetUrl = proxyUrl;
@@ -181,6 +254,9 @@ export default {
           newHeaders.set('Content-Type', 'application/octet-stream');
           newHeaders.set('Content-Disposition', `attachment; filename="${asciiTitle}.mp4"; filename*=UTF-8''${encodeURIComponent(rawTitle)}.mp4`);
           return new Response(response.body, { status: response.status, statusText: response.statusText, headers: newHeaders });
+        } else {
+          newHeaders.delete('content-disposition');
+          newHeaders.set('Content-Disposition', 'inline');
         }
 
         const contentType = (response.headers.get('content-type') || '').toLowerCase();

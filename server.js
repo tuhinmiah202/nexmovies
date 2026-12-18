@@ -203,6 +203,7 @@ app.get('/api/proxy', async (req, res) => {
       res.status(response.status === 206 ? 206 : 200);
     } else {
       if (contentType) res.setHeader('Content-Type', contentType);
+      res.setHeader('Content-Disposition', 'inline');
       res.status(response.status === 206 ? 206 : 200);
     }
 
