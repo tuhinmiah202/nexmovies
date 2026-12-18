@@ -2344,7 +2344,7 @@ async function openDetail(source, type, id, slug) {
       dashRes.sort((a, b) => b.height - a.height);
     }
     const dashIsHevc = /hevc|h265|hev1|hvc1/.test(dashCodec);
-    const dashPlayable = !!(dashEntry && (!dashIsHevc || hevcOK));
+    const dashPlayable = !!dashEntry;
 
     // MP4 (H.264) qualities that are actually free (non-empty URL)
     const mp4Qualities = validSources.map(s => {
@@ -2375,7 +2375,7 @@ async function openDetail(source, type, id, slug) {
     } else if (dashPlayable) {
       playerSrc = dashEntry.url;
       playerType = 'application/dash+xml';
-      formatLabel = dashIsHevc ? 'High efficiency (DASH/H.265)' : 'DASH Streaming';
+      formatLabel = dashIsHevc ? 'API Stream (DASH/H.265)' : 'API Stream (DASH)';
       resolutions = dashRes;
       qualityPlan = dashRes.map(r => ({ height: r.height, label: r.label || r.height + 'p', kind: 'dash', url: '' }));
     } else if (validHLS.length > 0) {
@@ -2400,7 +2400,7 @@ async function openDetail(source, type, id, slug) {
           qualityPlan.push({
             height: h,
             label: r.label || h + 'p',
-            kind: dashPlayable ? 'dash' : 'hls',
+            kind: 'dash',
             url: '',
           });
         }
@@ -2413,37 +2413,6 @@ async function openDetail(source, type, id, slug) {
       }
     }
     qualityPlan.sort((a, b) => b.height - a.height);
-
-    // If neither DASH nor MP4 is directly playable but a DASH exists,
-    // transcode the top quality via FFmpeg (HEVC → H.264 HLS)
-    if (!playerSrc && !isEmbed && dashEntry && qualityPlan.length) {
-      const top = qualityPlan[0];
-      formatLabel = 'Transcoding (HEVC → H.264)';
-      try {
-        const tc = await fetch(`/api/transcode/start?url=${encodeURIComponent(dashEntry.url)}&height=${top.height}`).then(r => r.json());
-        if (tc && tc.playlist) {
-          stopCurrentTranscode();
-          window.__transcodeId = tc.id;
-          top.kind = 'hls';
-          top.sessionId = tc.id;
-          playerSrc = tc.playlist;
-          playerType = 'application/x-mpegURL';
-        }
-      } catch (e) {}
-    }
-
-    // Instant Fallback to Embed Servers if no direct playable stream exists
-    if (!playerSrc) {
-      const se = detail.type === 'tv' ? ((savedProgress && savedProgress.se) || 1) : 0;
-      const ep = detail.type === 'tv' ? ((savedProgress && savedProgress.ep) || 1) : 0;
-      const embedServers = getEmbedServers(detail.type === 'tv' ? 'tv' : 'movie', id || slug, se, ep);
-      if (embedServers && embedServers.length > 0) {
-        isEmbed = true;
-        formatLabel = 'External Multi-Server';
-        playerSrc = embedServers[0].url;
-        resolutions = embedServers;
-      }
-    }
 
     window.__currentStream = {
       src: playerSrc,
