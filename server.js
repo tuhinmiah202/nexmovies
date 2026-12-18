@@ -228,8 +228,8 @@ app.get('/api/stream', async (req, res) => {
   const s = se !== undefined ? parseInt(se) : 0;
   const e = ep !== undefined ? parseInt(ep) : 0;
 
-  async function fetchBackendStream(season, episode) {
-    const streamUrl = `${API_URL}/api/stream/${subject_id}?detail_path=${encodeURIComponent(slug || '')}&se=${season}&ep=${episode}`;
+  async function fetchBackendStream() {
+    const streamUrl = `${API_URL}/api/stream/${subject_id}?detail_path=${encodeURIComponent(slug || '')}&se=${s}&ep=${e}`;
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 4000);
     try {
@@ -238,31 +238,16 @@ app.get('/api/stream', async (req, res) => {
       return await response.json();
     } catch (e) {
       clearTimeout(timer);
-      return null;
+      throw e;
     }
   }
 
-  // 1. Fetch from backend API (Try requested se/ep first, then fallback se=1/ep=1 if empty)
+  // 1. Fetch from backend API (1 fast attempt)
   try {
-    let data = await fetchBackendStream(s, e);
-    let hasSources = Array.isArray(data?.sources) && data.sources.length > 0;
-    let hasDash = Array.isArray(data?.dash) && data.dash.length > 0;
-    let hasHls = Array.isArray(data?.hls) && data.hls.length > 0;
-
-    if ((!data || !data.has_resource || (!hasSources && !hasDash && !hasHls))) {
-      const altS = s === 0 ? 1 : 0;
-      const altE = e === 0 ? 1 : 0;
-      const altData = await fetchBackendStream(altS, altE);
-      const altSources = Array.isArray(altData?.sources) && altData.sources.length > 0;
-      const altDash = Array.isArray(altData?.dash) && altData.dash.length > 0;
-      const altHls = Array.isArray(altData?.hls) && altData.hls.length > 0;
-      if (altData && altData.has_resource && (altSources || altDash || altHls)) {
-        data = altData;
-        hasSources = altSources;
-        hasDash = altDash;
-        hasHls = altHls;
-      }
-    }
+    const data = await fetchBackendStream();
+    const hasSources = Array.isArray(data?.sources) && data.sources.length > 0;
+    const hasDash = Array.isArray(data?.dash) && data.dash.length > 0;
+    const hasHls = Array.isArray(data?.hls) && data.hls.length > 0;
 
     if (data && data.has_resource && (hasSources || hasDash || hasHls)) {
       const host = getHostUrl(req);

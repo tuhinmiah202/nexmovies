@@ -2965,7 +2965,7 @@ function initArtPlayer() {
       try {
         const directTargetUrl = decodeURIComponent(currentUrl.split('url=')[1].split('&')[0]);
         if (directTargetUrl && directTargetUrl.startsWith('http')) {
-          if (art && art.notice) art.notice.show = '🔄 Connecting directly to Moviebox CDN...';
+          if (art && art.notice) art.notice.show = '🔄 Connecting directly to CDN...';
           if (currentPos > 5) window.__pendingSeek = currentPos;
           if (art && typeof art.switchUrl === 'function') {
             await art.switchUrl(directTargetUrl);
@@ -2976,23 +2976,18 @@ function initArtPlayer() {
       } catch (e) {}
     }
 
-    // Step 2: Renew stream signature directly from API (no embed fallback)
-    if (streamErrorRetryCount <= 5) {
-      if (art && art.notice) art.notice.show = '🔄 Renewing stream signature from API, please wait...';
+    // Step 2: Try refreshing stream signature / API
+    if (streamErrorRetryCount <= 2) {
+      if (art && art.notice) art.notice.show = '🔄 Reconnecting stream, please wait...';
       try {
         const isMovie = currentDetail.type === 'movie';
         const se = isMovie ? 0 : (window.__currentStream?.se || 1);
         const ep = isMovie ? 0 : (window.__currentStream?.ep || 1);
-        let res = await fetch(resolveApiUrl(`/api/stream?subject_id=${currentDetail.id}&slug=${encodeURIComponent(currentDetail.slug)}&se=${se}&ep=${ep}`));
-        let data = await res.json();
-        if ((!data || !data.has_resource) && isMovie) {
-          res = await fetch(resolveApiUrl(`/api/stream?subject_id=${currentDetail.id}&slug=${encodeURIComponent(currentDetail.slug)}&se=1&ep=1`));
-          data = await res.json();
-        }
+        const res = await fetch(resolveApiUrl(`/api/stream?subject_id=${currentDetail.id}&slug=${encodeURIComponent(currentDetail.slug)}&se=${se}&ep=${ep}`));
+        const data = await res.json();
         if (data && data.has_resource) {
           const mp4s = (data.sources || []).filter(s => s.url);
-          const dashes = (data.dash || []).filter(d => d.url);
-          let newUrl = mp4s.length ? mp4s[0].url : (dashes.length ? dashes[0].url : null);
+          let newUrl = mp4s.length ? mp4s[0].url : null;
           if (newUrl) {
             if (currentPos > 5) window.__pendingSeek = currentPos;
             if (art && typeof art.switchUrl === 'function') {
@@ -3003,6 +2998,22 @@ function initArtPlayer() {
           }
         }
       } catch(e) {}
+    }
+
+    // Step 3: Ultimate Fallback -> Switch to Embed Server so video NEVER fails to play!
+    if (currentDetail && (currentDetail.id || currentDetail.slug)) {
+      if (art && art.notice) art.notice.show = '🔄 Switching to embed server fallback...';
+      const isMovie = currentDetail.type === 'movie';
+      const se = isMovie ? 0 : (window.__currentStream?.se || 1);
+      const ep = isMovie ? 0 : (window.__currentStream?.ep || 1);
+      const targetId = currentDetail.id || currentDetail.slug;
+      const embedServers = getEmbedServers(isMovie ? 'movie' : 'tv', targetId, se, ep);
+      if (embedServers && embedServers.length > 0) {
+        destroyPlayers();
+        initEmbedPlayer(embedServers[0].url, embedServers);
+        window.__isStreamRefreshing = false;
+        return;
+      }
     }
 
     window.__isStreamRefreshing = false;
