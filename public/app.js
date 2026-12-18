@@ -2211,13 +2211,21 @@ async function openDetail(source, type, id, slug) {
       const ep = isMovie ? 0 : ((savedProgress && savedProgress.ep) ? savedProgress.ep : 1);
 
       const fetchStream = async () => {
-        try {
-          const res = await fetch(resolveApiUrl(`/api/stream?subject_id=${id}&slug=${encodeURIComponent(slug)}&se=${se}&ep=${ep}`));
-          const data = await res.json();
-          if (data && data.has_resource && (data.sources?.length || data.dash?.length || data.hls?.length)) {
-            return data;
-          }
-        } catch (e) {}
+        const tryParams = [
+          { s: se, e: ep },
+          { s: 0, e: 0 },
+          { s: 1, e: 1 }
+        ];
+
+        for (const p of tryParams) {
+          try {
+            const res = await fetch(resolveApiUrl(`/api/stream?subject_id=${id}&slug=${encodeURIComponent(slug)}&se=${p.s}&ep=${p.e}`));
+            const data = await res.json();
+            if (data && data.has_resource && (data.sources?.length || data.dash?.length || data.hls?.length)) {
+              return data;
+            }
+          } catch (e) {}
+        }
         // Instant Client-Side Bridge Fallback (Zero delays!)
         try {
           const bridgeData = await runClientSideStreamBridge(id, slug, se, ep);
@@ -2277,14 +2285,8 @@ async function openDetail(source, type, id, slug) {
     let resolutions = [];
     let qualityPlan = [];
 
-    if (source === 'tmdb') {
-      isEmbed = true;
-      formatLabel = 'External Multi-Server';
-      const servers = getEmbedServers(type === 'tv' ? 'tv' : 'movie', id);
-      playerSrc = servers[0].url;
-      resolutions = servers;
-    } else if (mp4Qualities.length > 0) {
-      // Instant MP4 stream (loads in 0.1s!)
+    if (mp4Qualities.length > 0) {
+      // Direct Main API MP4 stream (loads in 0.1s!)
       const defaultQuality = get720pOr480pQuality(mp4Qualities);
       playerSrc = defaultQuality.url;
       playerType = 'video/mp4';
@@ -2297,22 +2299,14 @@ async function openDetail(source, type, id, slug) {
       formatLabel = dashIsHevc ? 'High efficiency (DASH/H.265)' : 'DASH Streaming';
       resolutions = dashRes;
       qualityPlan = dashRes.map(r => ({ height: r.height, label: r.label || r.height + 'p', kind: 'dash', url: '' }));
-    } else if (validHLS.length > 0 && !dashEntry) {
+    } else if (validHLS.length > 0) {
       playerSrc = validHLS[0].url;
       playerType = 'application/x-mpegURL';
       formatLabel = 'HLS Streaming';
-    } else {
+    } else if (source === 'tmdb') {
       isEmbed = true;
       formatLabel = 'External Multi-Server';
-      let tmdbId = null;
-      try {
-        const tmdbResult = await fetch(`https://api.themoviedb.org/3/search/multi?api_key=2dca580c2a14b55200e784d157207b4d&query=${encodeURIComponent(detail.title || '')}`).then(r => r.json());
-        const matched = (tmdbResult.results || []).find(it => (it.media_type === 'movie' || it.media_type === 'tv'));
-        if (matched) tmdbId = matched.id;
-      } catch (e) {}
-
-      const targetId = tmdbId || id;
-      const servers = getEmbedServers(type === 'tv' ? 'tv' : 'movie', targetId);
+      const servers = getEmbedServers(type === 'tv' ? 'tv' : 'movie', id);
       playerSrc = servers[0].url;
       resolutions = servers;
     }
