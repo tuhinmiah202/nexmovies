@@ -85,16 +85,20 @@ function get720pOr480pQuality(qualities) {
 // directly using the user's browser IP context.
 async function runClientSideStreamBridge(subjectId, slug, se, ep) {
   if (!subjectId) return null;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 3500);
   try {
     const targetSlug = slug || '';
     const h5PlayUrl = `https://netfilm.world/wefeed-h5api-bff/subject/play?subjectId=${subjectId}&se=${se || 0}&ep=${ep || 0}&detailPath=${encodeURIComponent(targetSlug)}`;
 
     const res = await fetch(h5PlayUrl, {
+      signal: controller.signal,
       headers: {
         'Accept': 'application/json, text/plain, */*',
         'Referer': 'https://moviebox.ph/',
       }
     });
+    clearTimeout(timer);
     const json = await res.json();
     const play = json?.data;
 
@@ -118,7 +122,7 @@ async function runClientSideStreamBridge(subjectId, slug, se, ep) {
         hls: play.hls || []
       };
     }
-  } catch (e) {}
+  } catch (e) { clearTimeout(timer); }
   return null;
 }
 

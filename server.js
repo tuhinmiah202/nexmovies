@@ -149,18 +149,23 @@ app.get('/api/proxy', async (req, res) => {
 
 // --- API ROUTES ---
 app.get('/api/home', async (req, res) => {
+  res.setHeader('Cache-Control', 'public, max-age=180, s-maxage=600');
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 4000);
   try {
-    const r = await fetch(`${API_URL}/home`).then(res => res.json());
+    const r = await fetch(`${API_URL}/home`, { signal: controller.signal }).then(res => res.json());
+    clearTimeout(timer);
     res.json({ sections: (r.sections || []).map(s => ({
       title: s.section,
       items: (s.items || []).map(it => ({
         id: it.subject_id, title: it.name, poster: it.poster_url, slug: it.slug, badge: it.badge, source: 'nexmovies', type: it.subject_type === 2 ? 'tv' : 'movie', backdrop: it.image_url || it.poster_url
       }))
     })) });
-  } catch (e) { res.json({ sections: [] }); }
+  } catch (e) { clearTimeout(timer); res.json({ sections: [] }); }
 });
 
 app.get('/api/home/categories', async (req, res) => {
+  res.setHeader('Cache-Control', 'public, max-age=180, s-maxage=600');
   try {
     const r = await fetch(`${API_URL}/home/categories`).then(res => res.json());
     res.json(r);
@@ -168,8 +173,12 @@ app.get('/api/home/categories', async (req, res) => {
 });
 
 app.get('/api/detail', async (req, res) => {
+  res.setHeader('Cache-Control', 'public, max-age=120, s-maxage=300');
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 4000);
   try {
-    const r = await fetch(`${API_URL}/detail/${req.query.slug}`).then(res => res.json());
+    const r = await fetch(`${API_URL}/detail/${req.query.slug}`, { signal: controller.signal }).then(res => res.json());
+    clearTimeout(timer);
     const s = r?.data?.subject;
     if (!s) return res.status(404).send('Not found');
     res.json({
@@ -178,7 +187,7 @@ app.get('/api/detail', async (req, res) => {
       genres: s.genre ? s.genre.split(',').map(g=>g.trim()) : [], type: s.subjectType === 2 ? 'tv' : 'movie',
       slug: s.detailPath, source: 'nexmovies', resource: r.data.resource || {}, dubs: s.dubs || []
     });
-  } catch (e) { res.status(500).send('Error'); }
+  } catch (e) { clearTimeout(timer); res.status(500).send('Error'); }
 });
 
 app.get('/api/stream', async (req, res) => {
@@ -189,7 +198,7 @@ app.get('/api/stream', async (req, res) => {
   async function fetchBackendStream() {
     const streamUrl = `${API_URL}/api/stream/${subject_id}?detail_path=${encodeURIComponent(slug || '')}&se=${s}&ep=${e}`;
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 12000);
+    const timer = setTimeout(() => controller.abort(), 4000);
     try {
       const response = await fetch(streamUrl, { signal: controller.signal });
       clearTimeout(timer);
@@ -200,25 +209,21 @@ app.get('/api/stream', async (req, res) => {
     }
   }
 
-  // 1. Fetch from backend API
-  for (let attempt = 1; attempt <= 2; attempt++) {
-    try {
-      const data = await fetchBackendStream();
-      const hasSources = Array.isArray(data?.sources) && data.sources.length > 0;
-      const hasDash = Array.isArray(data?.dash) && data.dash.length > 0;
-      const hasHls = Array.isArray(data?.hls) && data.hls.length > 0;
+  // 1. Fetch from backend API (1 fast attempt)
+  try {
+    const data = await fetchBackendStream();
+    const hasSources = Array.isArray(data?.sources) && data.sources.length > 0;
+    const hasDash = Array.isArray(data?.dash) && data.dash.length > 0;
+    const hasHls = Array.isArray(data?.hls) && data.hls.length > 0;
 
-      if (data && data.has_resource && (hasSources || hasDash || hasHls)) {
-        const host = getHostUrl(req);
-        if (data.sources) data.sources.forEach(src => { if (src.url) src.url = `${host}/api/proxy?url=${encodeURIComponent(src.url)}`; });
-        if (data.dash) data.dash.forEach(d => { if (d.url) d.url = `${host}/api/proxy?url=${encodeURIComponent(d.url)}`; });
-        if (data.hls) data.hls.forEach(h => { if (h.url) h.url = `${host}/api/proxy?url=${encodeURIComponent(h.url)}`; });
-        return res.json(data);
-      }
-    } catch (err) {
-      if (attempt === 1) await new Promise(r => setTimeout(r, 400));
+    if (data && data.has_resource && (hasSources || hasDash || hasHls)) {
+      const host = getHostUrl(req);
+      if (data.sources) data.sources.forEach(src => { if (src.url) src.url = `${host}/api/proxy?url=${encodeURIComponent(src.url)}`; });
+      if (data.dash) data.dash.forEach(d => { if (d.url) d.url = `${host}/api/proxy?url=${encodeURIComponent(d.url)}`; });
+      if (data.hls) data.hls.forEach(h => { if (h.url) h.url = `${host}/api/proxy?url=${encodeURIComponent(h.url)}`; });
+      return res.json(data);
     }
-  }
+  } catch (err) {}
 
   // 2. Direct fallback to netfilm if non-empty streams exist
   try {
