@@ -2657,9 +2657,13 @@ function initEmbedPlayer(src, servers) {
   }
 
   const playerWrap = frame.closest('.player-wrap');
-  if (playerWrap && serverBtnsHtml) {
-    playerWrap.insertAdjacentHTML('afterbegin', serverBtnsHtml);
-    bindEmbedServerButtons();
+  if (playerWrap) {
+    const existingSelector = playerWrap.querySelector('#serverSelector');
+    if (existingSelector) existingSelector.remove();
+    if (serverBtnsHtml) {
+      playerWrap.insertAdjacentHTML('afterbegin', serverBtnsHtml);
+      bindEmbedServerButtons();
+    }
   }
 
   frame.innerHTML = `<iframe id="movie-iframe" src="${src}" allowfullscreen allow="autoplay; fullscreen; picture-in-picture" style="width:100%;aspect-ratio:16/9;border:none;border-radius:12px;"></iframe>`;
@@ -2906,8 +2910,10 @@ function initArtPlayer() {
 
   art.on('error', (error) => {
     console.error('ArtPlayer error:', error);
-    if (art && art.currentTime > 60) {
-      refreshExpiredStreamAndResume();
+    // Smoothly fallback to Embed Server on playback error
+    if (currentDetail && currentDetail.id) {
+      const servers = getEmbedServers(currentDetail.type === 'tv' ? 'tv' : 'movie', currentDetail.id);
+      initEmbedPlayer(servers[0].url, servers);
     }
   });
 

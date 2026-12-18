@@ -176,16 +176,50 @@ app.get('/api/detail', async (req, res) => {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 4000);
   try {
-    const r = await fetch(`${API_URL}/detail/${req.query.slug}`, { signal: controller.signal }).then(res => res.json());
+    const slug = req.query.slug || req.query.id || '';
+    let r = null;
+    if (slug) {
+      try {
+        r = await fetch(`${API_URL}/detail/${encodeURIComponent(slug)}`, { signal: controller.signal }).then(res => res.json());
+      } catch(e) {}
+    }
     clearTimeout(timer);
     const s = r?.data?.subject;
-    if (!s) return res.status(404).send('Not found');
-    res.json({
-      id: s.subjectId, title: s.title, poster: s.cover?.url, backdrop: s.stills?.url || s.cover?.url,
-      year: s.releaseDate?.substring(0,4), rating: s.imdbRatingValue, overview: s.description,
-      genres: s.genre ? s.genre.split(',').map(g=>g.trim()) : [], type: s.subjectType === 2 ? 'tv' : 'movie',
-      slug: s.detailPath, source: 'nexmovies', resource: r.data.resource || {}, dubs: s.dubs || []
-    });
+    if (s) {
+      return res.json({
+        id: s.subjectId, title: s.title, poster: s.cover?.url, backdrop: s.stills?.url || s.cover?.url,
+        year: s.releaseDate?.substring(0,4), rating: s.imdbRatingValue, overview: s.description,
+        genres: s.genre ? s.genre.split(',').map(g=>g.trim()) : [], type: s.subjectType === 2 ? 'tv' : 'movie',
+        slug: s.detailPath, source: 'nexmovies', resource: r.data.resource || {}, dubs: s.dubs || []
+      });
+    }
+
+    // Fallback if Moviebox API has no detail: Fetch TMDB detail so detail page NEVER fails!
+    const tmdbType = req.query.type === 'tv' ? 'tv' : 'movie';
+    const tmdbId = req.query.id;
+    if (tmdbId) {
+      try {
+        const tmdbData = await fetch(`https://api.themoviedb.org/3/${tmdbType}/${tmdbId}?api_key=2dca580c2a14b55200e784d157207b4d`).then(res => res.json());
+        if (tmdbData && (tmdbData.title || tmdbData.name)) {
+          return res.json({
+            id: tmdbId,
+            title: tmdbData.title || tmdbData.name,
+            poster: tmdbData.poster_path ? `https://image.tmdb.org/t/p/w500${tmdbData.poster_path}` : '',
+            backdrop: tmdbData.backdrop_path ? `https://image.tmdb.org/t/p/w1280${tmdbData.backdrop_path}` : '',
+            year: (tmdbData.release_date || tmdbData.first_air_date || '').substring(0, 4),
+            rating: tmdbData.vote_average ? String(tmdbData.vote_average.toFixed(1)) : '',
+            overview: tmdbData.overview || '',
+            genres: (tmdbData.genres || []).map(g => g.name),
+            type: tmdbType,
+            slug: slug || tmdbId,
+            source: 'tmdb',
+            resource: {}
+          });
+        }
+      } catch(e) {}
+    }
+
+    return res.status(404).send('Not found');
   } catch (e) { clearTimeout(timer); res.status(500).send('Error'); }
 });
 
