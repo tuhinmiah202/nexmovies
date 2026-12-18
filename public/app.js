@@ -2270,13 +2270,14 @@ async function openDetail(source, type, id, slug) {
 
     // MP4 (H.264) qualities that are actually free (non-empty URL)
     const mp4Qualities = validSources.map(s => {
-      const h = parseInt(s.resolutions) || parseInt(s.resolution) || 0;
+      const parsedH = parseInt(s.resolutions) || parseInt(s.resolution) || parseInt(s.label) || 480;
+      const h = isNaN(parsedH) || parsedH <= 0 ? 480 : parsedH;
       let rawUrl = s.url || '';
       if (rawUrl && !rawUrl.includes('/api/proxy') && rawUrl.startsWith('http')) {
         rawUrl = resolveApiUrl(`/api/proxy?url=${encodeURIComponent(rawUrl)}`);
       }
-      return { height: h, label: (s.resolution || (h + 'p')), url: rawUrl, kind: 'mp4' };
-    }).filter(q => q.height > 0 && q.url.length > 0).sort((a, b) => b.height - a.height);
+      return { height: h, label: (s.resolution || s.label || (h + 'p')), url: rawUrl, kind: 'mp4' };
+    }).filter(q => q.url && q.url.length > 0).sort((a, b) => b.height - a.height);
 
     let playerSrc = '';
     let playerType = '';
