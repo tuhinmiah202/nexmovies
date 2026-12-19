@@ -153,10 +153,10 @@ app.get('/api/proxy', async (req, res) => {
 
     if (response.status === 429 || response.status === 403) {
       const retryHeaders = {
-        'User-Agent': 'OkHttp/4.9.0',
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
         'Accept': '*/*',
-        'Origin': 'https://movie-box.co',
-        'Referer': 'https://movie-box.co/'
+        'Origin': 'https://moviebox.ph',
+        'Referer': 'https://moviebox.ph/'
       };
       if (req.headers.range) retryHeaders['Range'] = req.headers.range;
       response = await fetch(url, {
