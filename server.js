@@ -231,7 +231,6 @@ app.get('/api/proxy', async (req, res) => {
 });
 
 app.get('/api/ping', (req, res) => res.send('pong'));
-});
 
 app.get('/api/dash-manifest', async (req, res) => {
   const { url } = req.query;

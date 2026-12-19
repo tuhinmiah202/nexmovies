@@ -1,8 +1,5 @@
 # Fly.io deployment configuration for Nexmovies
-# Prevents Fly.io from automatically stopping/suspending the container during video playback
 app = "nexmovies"
-
-[build]
 
 [http_service]
   internal_port = 8080
@@ -10,7 +7,18 @@ app = "nexmovies"
   auto_stop_machines = false
   auto_start_machines = true
   min_machines_running = 1
-  processes = ["app"]
+
+  [http_service.concurrency]
+    type = "requests"
+    hard_limit = 250
+    soft_limit = 200
+
+  [[http_service.checks]]
+    grace_period = "15s"
+    interval = "15s"
+    method = "GET"
+    path = "/api/ping"
+    timeout = "5s"
 
 [[vm]]
   size = "shared-cpu-1x"
