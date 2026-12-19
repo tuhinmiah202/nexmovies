@@ -161,77 +161,78 @@ app.get('/api/proxy', async (req, res) => {
 
   const isDownload = download === '1' || !!filename || !!title;
 
-  let response = null;
-  let attempts = 0;
-  const maxAttempts = 3;
+  try {
+    let response = null;
+    let attempts = 0;
+    const maxAttempts = 3;
 
-  while (attempts < maxAttempts) {
-    attempts++;
-    const currentUa = getRandomUserAgent();
-    let proxyHeaders = getCdnHeaders(currentUa);
-    if (req.headers.range) {
-      proxyHeaders['Range'] = req.headers.range;
-    }
-
-    try {
-      const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), 25000);
-
-      response = await fetch(url, {
-        headers: proxyHeaders,
-        redirect: 'follow',
-        agent: (_parsedURL) => _parsedURL.protocol === 'http:' ? httpAgent : httpsAgent,
-        signal: controller.signal
-      });
-      clearTimeout(timeout);
-
-      if (response.ok || response.status === 206) {
-        break;
+    while (attempts < maxAttempts) {
+      attempts++;
+      const currentUa = getRandomUserAgent();
+      let proxyHeaders = getCdnHeaders(currentUa);
+      if (req.headers.range) {
+        proxyHeaders['Range'] = req.headers.range;
       }
 
-      // If Moviebox CDN returns 429 Too Many Requests or 403 Forbidden: backoff and retry with another UA
-      if (response.status === 429 || response.status === 403 || response.status >= 500) {
+      try {
+        const controller = new AbortController();
+        const timeout = setTimeout(() => controller.abort(), 25000);
+
+        response = await fetch(url, {
+          headers: proxyHeaders,
+          redirect: 'follow',
+          agent: (_parsedURL) => _parsedURL.protocol === 'http:' ? httpAgent : httpsAgent,
+          signal: controller.signal
+        });
+        clearTimeout(timeout);
+
+        if (response.ok || response.status === 206) {
+          break;
+        }
+
+        // If Moviebox CDN returns 429 Too Many Requests or 403 Forbidden: backoff and retry with another UA
+        if (response.status === 429 || response.status === 403 || response.status >= 500) {
+          if (attempts < maxAttempts) {
+            await sleep(attempts * 300); // 300ms, 600ms backoff
+            continue;
+          }
+        }
+      } catch (err) {
         if (attempts < maxAttempts) {
-          await sleep(attempts * 300); // 300ms, 600ms backoff
+          await sleep(attempts * 300);
           continue;
         }
       }
-    } catch (err) {
-      if (attempts < maxAttempts) {
-        await sleep(attempts * 300);
-        continue;
+    }
+
+    if (!response || (!response.ok && response.status !== 206)) {
+      const status = response ? response.status : 500;
+      console.error(`CDN Proxy status error: ${status} for ${url}`);
+      return res.status(status).send('CDN response error');
+    }
+
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    res.setHeader('Access-Control-Expose-Headers', '*');
+    res.setHeader('Accept-Ranges', 'bytes');
+
+    const contentType = (response.headers.get('content-type') || '').toLowerCase();
+    const isMpd = contentType.includes('dash+xml') || url.includes('.mpd');
+    const isM3u8 = contentType.includes('mpegurl') || url.includes('.m3u8');
+
+    // Intercept and rewrite manifest playlists so sub-segment chunk requests are proxied with CDN headers
+    if (!isDownload && (isMpd || isM3u8)) {
+      const rawText = await response.text();
+      let rewritten = rawText;
+      if (isMpd) {
+        rewritten = rewriteMpdManifest(rawText, url, req);
+        res.setHeader('Content-Type', 'application/dash+xml');
+      } else if (isM3u8) {
+        rewritten = rewriteM3u8Playlist(rawText, url, req);
+        res.setHeader('Content-Type', 'application/x-mpegURL');
       }
+      res.setHeader('Content-Length', Buffer.byteLength(rewritten, 'utf-8'));
+      return res.status(200).send(rewritten);
     }
-  }
-
-  if (!response || (!response.ok && response.status !== 206)) {
-    const status = response ? response.status : 500;
-    console.error(`CDN Proxy status error: ${status} for ${url}`);
-    return res.status(status).send('CDN response error');
-  }
-
-  res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Access-Control-Expose-Headers', '*');
-  res.setHeader('Accept-Ranges', 'bytes');
-
-  const contentType = (response.headers.get('content-type') || '').toLowerCase();
-  const isMpd = contentType.includes('dash+xml') || url.includes('.mpd');
-  const isM3u8 = contentType.includes('mpegurl') || url.includes('.m3u8');
-
-  // Intercept and rewrite manifest playlists so sub-segment chunk requests are proxied with CDN headers
-  if (!isDownload && (isMpd || isM3u8)) {
-    const rawText = await response.text();
-    let rewritten = rawText;
-    if (isMpd) {
-      rewritten = rewriteMpdManifest(rawText, url, req);
-      res.setHeader('Content-Type', 'application/dash+xml');
-    } else if (isM3u8) {
-      rewritten = rewriteM3u8Playlist(rawText, url, req);
-      res.setHeader('Content-Type', 'application/x-mpegURL');
-    }
-    res.setHeader('Content-Length', Buffer.byteLength(rewritten, 'utf-8'));
-    return res.status(200).send(rewritten);
-  }
 
     if (response.headers.get('content-length')) res.setHeader('Content-Length', response.headers.get('content-length'));
     if (response.headers.get('content-range')) res.setHeader('Content-Range', response.headers.get('content-range'));
