@@ -451,7 +451,9 @@ app.get('/api/stream', async (req, res) => {
     }
   } catch (err) {}
 
-  return res.status(404).json({ error: 'Stream not found' });
+  res.status(404).json({ error: 'Stream not found' });
+
+  res.status(404).json({ error: 'Stream not found' });
 });
 
 // --- Adult Content & Search Relevance Filter Helpers ---
@@ -674,4 +676,4 @@ app.get('/api/stream/:id/captions', async (req, res) => {
 
 app.get('*', (req, res) => res.sendFile(path.join(__dirname, 'public', 'index.html')));
 
-app.listen(PORT, () => console.log(`🚀 Nexmovies Engine listening on ${PORT}`));
+app.listen(PORT, '0.0.0.0', () => console.log(`🚀 Nexmovies Engine listening on ${PORT}`));
