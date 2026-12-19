@@ -407,6 +407,19 @@ function detailBack() {
   const st = window.__browseState || { page: 'home', section: null, query: '' };
   currentPage = st.page || 'home';
   currentSection = st.section || null;
+
+  // Instant Home Page Restore (0ms, no black screen, no reload delay!)
+  if (currentPage === 'home' && window.__cachedHomeDom) {
+    contentArea.innerHTML = window.__cachedHomeDom;
+    attachCardListeners();
+    bindRowArrows();
+    bindSectionLinks();
+    initHeroBanner();
+    initMostTrending();
+    setTimeout(() => window.scrollTo({ top: st.scrollY || 0 }), 10);
+    return;
+  }
+
   if (st.query) {
     if (searchInput) searchInput.value = st.query;
     searchMovies(st.query);
@@ -1098,6 +1111,9 @@ async function loadHomePage() {
   bindSectionLinks();
   initHeroBanner();
   initMostTrending();
+
+  // Save DOM cache for instant 0ms back navigation
+  window.__cachedHomeDom = contentArea.innerHTML;
 
   // Top IMDB Rated — horizontal row
   try {
