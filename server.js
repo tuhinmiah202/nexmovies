@@ -157,14 +157,8 @@ app.get('/api/proxy', async (req, res) => {
     clearTimeout(timeout);
 
     if (response.status === 429 || response.status === 403) {
-      const retryHeaders = {
-        'User-Agent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_4 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4 Mobile/15E148 Safari/604.1',
-        'Accept': '*/*',
-        'Origin': 'https://moviebox.ph',
-        'Referer': 'https://moviebox.ph/'
-      };
-      if (req.headers.range) retryHeaders['Range'] = req.headers.range;
-      response = await fetch(url, { headers: retryHeaders, redirect: 'follow' });
+      console.warn(`CDN returned ${response.status} for datacenter IP. Redirecting browser directly to bypass rate limits...`);
+      return res.redirect(302, url);
     }
 
     if (!response.ok && response.status !== 206) {

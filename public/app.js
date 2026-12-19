@@ -83,24 +83,24 @@ function get720pOr480pQuality(qualities) {
 function getProxyUrl(url) {
   if (!url) return '';
 
-  const isVercelOrStatic = window.location.hostname.includes('vercel.app') ||
-                           window.location.hostname.includes('pages.dev') ||
-                           window.location.hostname.includes('netlify.app') ||
-                           window.location.hostname.includes('github.io');
-
-  // If already proxied, extract raw CDN URL if on Vercel/static host to bypass Vercel Serverless limits
+  // If already proxied, extract raw CDN URL if it's a direct MP4 link
   if (url.includes('/api/proxy?url=')) {
-    if (isVercelOrStatic) {
-      const parts = url.split('/api/proxy?url=');
-      if (parts[1]) return decodeURIComponent(parts[1]);
+    const parts = url.split('/api/proxy?url=');
+    if (parts[1]) {
+      const decoded = decodeURIComponent(parts[1]);
+      if (decoded.includes('.mp4') || decoded.includes('hakunaymatata.com') || decoded.includes('aoneroom.com')) {
+        return decoded;
+      }
+      return url;
     }
-    return url;
   }
 
-  // On Vercel/static hosts, direct CDN URLs allow CORS (Access-Control-Allow-Origin: *).
-  // Play direct CDN URLs to bypass Vercel's 4.5MB response payload & 10s execution limits!
-  if (isVercelOrStatic && (url.startsWith('http://') || url.startsWith('https://'))) {
-    return url;
+  // Direct MP4 CDN URLs (hakunaymatata.com / aoneroom.com) allow CORS (Access-Control-Allow-Origin: *).
+  // Playing them directly uses the user's residential IP, completely bypassing Fly.io 429 rate-limits & Vercel limits!
+  if (url.startsWith('http://') || url.startsWith('https://')) {
+    if (url.includes('.mp4') || url.includes('hakunaymatata.com') || url.includes('aoneroom.com')) {
+      return url;
+    }
   }
 
   return resolveApiUrl(`/api/proxy?url=${encodeURIComponent(url)}`);
