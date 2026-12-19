@@ -2345,22 +2345,10 @@ async function openDetail(source, type, id, slug) {
       } catch (e) {}
     }
 
-    // Filter valid sources + verify signature freshness (< 10 mins old) to prevent 429 errors
-    const nowUnixTs = Math.floor(Date.now() / 1000);
-    const validSources = (streamData && streamData.sources || []).filter(s => {
-      if (!s.url || s.url.length === 0) return false;
-      const tMatch = s.url.match(/[?&]t=(\d+)/);
-      if (tMatch && tMatch[1]) {
-        const urlTs = parseInt(tMatch[1]);
-        if (urlTs && (nowUnixTs - urlTs > 600)) { // Expired signature older than 10 mins
-          return false;
-        }
-      }
-      return true;
-    });
-
-    const validDASH = (streamData && streamData.dash || []).filter(d => d.url && d.url.length > 0);
-    const validHLS = (streamData && streamData.hls || []).filter(h => h.url && h.url.length > 0);
+    // Filter valid sources
+    const validSources = (streamData && streamData.sources || []).filter(s => s && s.url && s.url.trim().length > 0);
+    const validDASH = (streamData && streamData.dash || []).filter(d => d && d.url && d.url.trim().length > 0);
+    const validHLS = (streamData && streamData.hls || []).filter(h => h && h.url && h.url.trim().length > 0);
 
     const dashEntry = validDASH[0] || null;
     let dashCodec = String(dashEntry ? (dashEntry.codecName || dashEntry.codec || dashEntry.format || '') : '').toLowerCase();
