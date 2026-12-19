@@ -230,10 +230,6 @@ export default {
           redirect: 'follow'
         });
 
-        if (response.status === 429 || response.status === 403) {
-          return Response.redirect(targetUrl, 302);
-        }
-
         const newHeaders = new Headers(response.headers);
         newHeaders.set('Access-Control-Allow-Origin', '*');
         newHeaders.set('Access-Control-Allow-Methods', 'GET, HEAD, POST, OPTIONS');

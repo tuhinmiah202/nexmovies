@@ -82,27 +82,7 @@ function get720pOr480pQuality(qualities) {
 
 function getProxyUrl(url) {
   if (!url) return '';
-
-  // If already proxied, extract raw CDN URL if it's a direct MP4 link
-  if (url.includes('/api/proxy?url=')) {
-    const parts = url.split('/api/proxy?url=');
-    if (parts[1]) {
-      const decoded = decodeURIComponent(parts[1]);
-      if (decoded.includes('.mp4') || decoded.includes('hakunaymatata.com') || decoded.includes('aoneroom.com')) {
-        return decoded;
-      }
-      return url;
-    }
-  }
-
-  // Direct MP4 CDN URLs (hakunaymatata.com / aoneroom.com) allow CORS (Access-Control-Allow-Origin: *).
-  // Playing them directly uses the user's residential IP, completely bypassing Fly.io 429 rate-limits & Vercel limits!
-  if (url.startsWith('http://') || url.startsWith('https://')) {
-    if (url.includes('.mp4') || url.includes('hakunaymatata.com') || url.includes('aoneroom.com')) {
-      return url;
-    }
-  }
-
+  if (url.includes('/api/proxy?url=')) return url;
   return resolveApiUrl(`/api/proxy?url=${encodeURIComponent(url)}`);
 }
 
