@@ -10,18 +10,18 @@ const PORT = process.env.PORT || 8080;
 const API_URL = 'https://moviebox-api-steel.vercel.app';
 
 const CDN_HEADERS = {
-  'User-Agent': 'OkHttp/4.9.0',
+  'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
   'Accept': '*/*',
   'Accept-Language': 'en-US,en;q=0.9',
-  'Origin': 'https://movie-box.co',
-  'Referer': 'https://movie-box.co/'
+  'Origin': 'https://moviebox.ph',
+  'Referer': 'https://moviebox.ph/'
 };
 
 // Helper to construct secure HTTPS host URL for proxy links
 function getHostUrl(req) {
-  const host = req.get('host') || 'localhost:8080';
+  const host = req.get('x-forwarded-host') || req.get('host') || 'localhost:8080';
   const isLocal = host.includes('localhost') || host.includes('127.0.0.1');
-  const protocol = isLocal ? req.protocol : 'https';
+  const protocol = isLocal ? 'http' : 'https';
   return `${protocol}://${host}`;
 }
 
@@ -57,8 +57,11 @@ app.use((req, res, next) => {
   next();
 });
 
-// Helpers to rewrite DASH MPD manifests and HLS playlists so all sub-segment chunks route through /api/proxy with query parameters (signatures) preserved
+// Helpers to rewrite DASH MPD manifests and HLS playlists so all sub-segment chunks route through /api/proxy
 function rewriteMpdManifest(mpdText, originalUrl, req) {
+  const host = getHostUrl(req);
+  const proxyPrefix = `${host}/api/proxy?url=`;
+
   let baseUrl = originalUrl;
   let queryParams = '';
   if (baseUrl.includes('?')) {
@@ -79,14 +82,15 @@ function rewriteMpdManifest(mpdText, originalUrl, req) {
       if (queryParams && !target.includes('?')) {
         target += queryParams;
       }
-      return `<BaseURL>${target}</BaseURL>`;
+      return `<BaseURL>${proxyPrefix}${encodeURIComponent(target)}</BaseURL>`;
     });
   } else {
     const fullBaseUrl = baseUrl + queryParams;
+    const proxiedBaseUrl = `${proxyPrefix}${encodeURIComponent(fullBaseUrl)}`;
     if (/<Period/i.test(rewritten)) {
-      rewritten = rewritten.replace(/(<Period[^>]*>)/i, `$1\n    <BaseURL>${fullBaseUrl}</BaseURL>`);
+      rewritten = rewritten.replace(/(<Period[^>]*>)/i, `$1\n    <BaseURL>${proxiedBaseUrl}</BaseURL>`);
     } else if (/<MPD/i.test(rewritten)) {
-      rewritten = rewritten.replace(/(<MPD[^>]*>)/i, `$1\n  <BaseURL>${fullBaseUrl}</BaseURL>`);
+      rewritten = rewritten.replace(/(<MPD[^>]*>)/i, `$1\n  <BaseURL>${proxiedBaseUrl}</BaseURL>`);
     }
   }
 
