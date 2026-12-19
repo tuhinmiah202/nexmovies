@@ -267,18 +267,31 @@ app.get('/api/dash-manifest', async (req, res) => {
 // --- API ROUTES ---
 app.get('/api/home', async (req, res) => {
   res.setHeader('Cache-Control', 'public, max-age=180, s-maxage=600');
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 4000);
-  try {
-    const r = await fetch(`${API_URL}/home`, { signal: controller.signal }).then(res => res.json());
-    clearTimeout(timer);
-    res.json({ sections: (r.sections || []).map(s => ({
-      title: s.section,
-      items: (s.items || []).map(it => ({
-        id: it.subject_id, title: it.name, poster: it.poster_url, slug: it.slug, badge: it.badge, source: 'nexmovies', type: it.subject_type === 2 ? 'tv' : 'movie', backdrop: it.image_url || it.poster_url
-      }))
-    })) });
-  } catch (e) { clearTimeout(timer); res.json({ sections: [] }); }
+  async function fetchHome() {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 6000);
+    try {
+      const r = await fetch(`${API_URL}/home`, { signal: controller.signal }).then(res => res.json());
+      clearTimeout(timer);
+      if (Array.isArray(r.sections) && r.sections.length > 0) {
+        return r.sections.map(s => ({
+          title: s.section,
+          items: (s.items || []).map(it => ({
+            id: it.subject_id, title: it.name, poster: it.poster_url, slug: it.slug, badge: it.badge, source: 'nexmovies', type: it.subject_type === 2 ? 'tv' : 'movie', backdrop: it.image_url || it.poster_url
+          }))
+        }));
+      }
+    } catch (e) { clearTimeout(timer); }
+    return null;
+  }
+
+  let sections = await fetchHome();
+  if (!sections || !sections.length) {
+    await sleep(400);
+    sections = await fetchHome();
+  }
+
+  res.json({ sections: sections || [] });
 });
 
 app.get('/api/home/categories', async (req, res) => {

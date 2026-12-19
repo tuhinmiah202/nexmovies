@@ -933,29 +933,8 @@ function renderContinueWatchingRow() {
 }
 
 // --- Home page with sectioned layout ---
-async function loadHomePage() {
-  // Show light skeletons while we fetch data to avoid blank content
-  contentArea.innerHTML = `<div class="hero-banner skeleton-hero" style="height:400px;margin-bottom:32px;border-radius:12px;background:linear-gradient(90deg,#0d0d0d,#111)"></div><div id="skeletonRows"></div>`;
-
-  const data = await apiFetch('/api/home');
-  const sections = data.sections || [];
-
-  if (!sections.length) {
-    contentArea.innerHTML = '<div class="no-results"><p>No content found</p></div>';
-    return;
-  }
-
-  // Hero carousel — pull ONLY from the "Recently Released Movies" collection
-  // (movie-only feed with proper backdrops, year, genre and rating).
-  let heroSlides = [];
-  try {
-    const rec = await apiFetch('/api/recent-movies');
-    heroSlides = (rec.items || []).filter(it => it.type === 'movie' && it.backdrop);
-  } catch (e) { heroSlides = []; }
-
-  // Fallback only if the recent-movies feed is unavailable: use the Banner
-  // section so the hero never renders empty.
-  let heroRowTitle = null; // home section hidden from the rows because it's in the hero
+function renderHomeContent(sections, heroSlides) {
+  let heroRowTitle = null;
   if (!heroSlides.length) {
     const banner = sections.find(s => /banner/i.test(s.title));
     if (banner && banner.items.length) {
@@ -966,11 +945,10 @@ async function loadHomePage() {
       });
     }
   }
-  const hero = heroSlides.length > 0 ? heroSlides[0] : null;
 
   let html = '';
 
-  // Hero banner — auto-sliding carousel with arrows + dots
+  // Hero banner
   if (heroSlides.length > 0) {
     const slidesHtml = heroSlides.map((it, i) => {
       const img = it.backdrop || it.poster || '';
@@ -1016,13 +994,11 @@ async function loadHomePage() {
   // Continue Watching row
   html += renderContinueWatchingRow();
 
-  // Render each real section as a horizontal row with overlay carousel arrows
+  // Render each real section
   for (const section of sections) {
     const items = section.items || [];
     if (!items.length) continue;
-
-    // Skip the section that the hero fallback is showing (avoid duplicate row)
-    if (heroRowTitle && section.title === heroRowTitle && hero) continue;
+    if (heroRowTitle && section.title === heroRowTitle) continue;
 
     const sectionKey = section.title.replace(/^[^\w+]+|[^\w+]+$/g, '').toLowerCase();
     html += `<div class="movie-row" data-section="${esc(sectionKey)}" data-section-title="${esc(section.title)}" data-page="1">
@@ -1046,12 +1022,78 @@ async function loadHomePage() {
     </div>`;
   }
 
-  // Most Trending — infinite-scroll grid at the bottom
+  // Most Trending
   html += `<div class="movie-row most-trending">
     <div class="row-header"><h2 class="row-title">🔥 Most Trending</h2></div>
     <div class="mt-grid" id="mtGrid"></div>
     <div class="mt-loading" id="mtLoading">Loading more...</div>
   </div>`;
+
+  return html;
+}
+
+async function loadHomePage() {
+  let hasRenderedCache = false;
+
+  // 1. Instant Cache Load: Render cached home page in 0.01s (no blank screen, no No Content Found)
+  try {
+    const rawCache = localStorage.getItem('nex_cached_home_data');
+    if (rawCache) {
+      const parsed = JSON.parse(rawCache);
+      if (parsed && Array.isArray(parsed.sections) && parsed.sections.length > 0) {
+        contentArea.innerHTML = renderHomeContent(parsed.sections, parsed.heroSlides || []);
+        initHeroCarousel();
+        bindRowArrows();
+        initMostTrending();
+        hasRenderedCache = true;
+      }
+    }
+  } catch (e) {}
+
+  if (!hasRenderedCache) {
+    contentArea.innerHTML = `<div class="hero-banner skeleton-hero" style="height:400px;margin-bottom:32px;border-radius:12px;background:linear-gradient(90deg,#0d0d0d,#111)"></div><div id="skeletonRows"></div>`;
+  }
+
+  // 2. Parallel Network Fetch for Home Sections & Recent Movies
+  let data = null;
+  let rec = null;
+
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    try {
+      const results = await Promise.all([
+        apiFetch('/api/home'),
+        apiFetch('/api/recent-movies')
+      ]);
+      data = results[0];
+      rec = results[1];
+      if (data && Array.isArray(data.sections) && data.sections.length > 0) {
+        break; // Successfully got home sections
+      }
+    } catch (e) {}
+    await new Promise(r => setTimeout(r, 500)); // Cold start delay
+  }
+
+  const sections = (data && data.sections) ? data.sections : [];
+
+  if (!sections.length) {
+    if (!hasRenderedCache) {
+      contentArea.innerHTML = '<div class="no-results"><p>Loading content, please wait...</p></div>';
+      setTimeout(() => loadHomePage(), 1500); // Retry load
+    }
+    return;
+  }
+
+  const heroSlides = (rec && rec.items) ? rec.items.filter(it => it.type === 'movie' && it.backdrop) : [];
+
+  // Cache fresh data for instant zero-delay future loads
+  try {
+    localStorage.setItem('nex_cached_home_data', JSON.stringify({ sections, heroSlides: heroSlides.slice(0, 10) }));
+  } catch (e) {}
+
+  contentArea.innerHTML = renderHomeContent(sections, heroSlides);
+  initHeroCarousel();
+  bindRowArrows();
+  initMostTrending();
 
   // Top IMDB Rated — horizontal row
   try {
