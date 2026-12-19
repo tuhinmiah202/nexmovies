@@ -401,6 +401,9 @@ function detailBack() {
   stopDetailAdTimer();
   stopCurrentTranscode();
   destroyPlayers();
+
+  try { history.pushState({}, "", window.location.pathname); } catch (e) {}
+
   const st = window.__browseState || { page: 'home', section: null, query: '' };
   currentPage = st.page || 'home';
   currentSection = st.section || null;
@@ -785,6 +788,19 @@ async function loadPage() {
   if (window.__genreScrollHandler) { window.removeEventListener('scroll', window.__genreScrollHandler); window.__genreScrollHandler = null; }
   stopCurrentTranscode();
   destroyPlayers();
+
+  // Handle page reload/refresh on Details page
+  const urlParams = new URLSearchParams(window.location.search);
+  const vId = urlParams.get('v') || urlParams.get('id');
+  const vSlug = urlParams.get('slug') || vId;
+  const vType = urlParams.get('type') || 'movie';
+  const vSource = urlParams.get('source') || 'nexmovies';
+
+  if ((vId || vSlug) && !window.__initialDetailLoaded) {
+    window.__initialDetailLoaded = true;
+    openDetail(vSource, vType, vId, vSlug);
+    return;
+  }
 
   showLoading();
   contentArea.innerHTML = '';
@@ -2113,10 +2129,11 @@ async function openDetail(source, type, id, slug) {
   captureBrowseState();
   startDetailAdTimer();
 
-  // Push to history for back button support
-  if (!document.querySelector('.detail-page')) {
-    history.pushState({ detail: id }, "");
-  }
+  // Push to history with URL parameters for page reload support
+  const detailQuery = `?v=${encodeURIComponent(id || slug)}&type=${type || 'movie'}&source=${source || 'nexmovies'}${slug ? `&slug=${encodeURIComponent(slug)}` : ''}`;
+  try {
+    history.pushState({ detail: id, source, type, slug }, "", detailQuery);
+  } catch (e) {}
 
   // Instant Skeleton Render (Zero Black Screen Delay!)
   const card = document.querySelector(`.movie-card[data-id="${id}"]`) || document.querySelector(`.movie-card[data-slug="${slug}"]`);
@@ -3009,7 +3026,12 @@ function initArtPlayer() {
 
   art.on('error', (error) => {
     console.error('ArtPlayer error:', error);
-    refreshExpiredStreamAndResume();
+    // Ignore transient 0s initialization error on Fly.io if player connects within 600ms
+    setTimeout(() => {
+      if (art && art.video && (art.video.paused || art.video.readyState < 2)) {
+        refreshExpiredStreamAndResume();
+      }
+    }, 600);
   });
 
   function applyPendingSeek() {
