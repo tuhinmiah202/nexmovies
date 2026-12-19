@@ -133,6 +133,12 @@ app.get('/api/proxy', async (req, res) => {
 
   const isDownload = download === '1' || !!filename || !!title;
 
+  // Direct 302 Redirect for non-download CDN video streams (bypasses Fly.io server IP 429 rate limits)
+  if (!isDownload && (url.includes('hakunaymatata.com') || url.includes('aoneroom.com') || url.includes('macdn.aoneroom.com'))) {
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    return res.redirect(302, url);
+  }
+
   try {
     let proxyHeaders = { ...CDN_HEADERS };
     if (req.headers.range) {
