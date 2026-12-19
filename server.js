@@ -354,10 +354,19 @@ app.get('/api/detail', async (req, res) => {
   } catch (e) { clearTimeout(timer); res.status(500).send('Error'); }
 });
 
+const streamMemoryCache = new Map();
+
 app.get('/api/stream', async (req, res) => {
   const { subject_id, slug, se, ep } = req.query;
   const s = se !== undefined ? parseInt(se) : 0;
   const e = ep !== undefined ? parseInt(ep) : 0;
+
+  const cacheKey = `${subject_id}_${slug}_${s}_${e}`;
+  const cached = streamMemoryCache.get(cacheKey);
+  if (cached && (Date.now() - cached.ts < 300000)) { // 5-minute memory cache (5ms response time!)
+    res.setHeader('Cache-Control', 'public, max-age=180, s-maxage=300');
+    return res.json(cached.data);
+  }
 
   async function fetchBackendStream(season, episode) {
     const streamUrl = `${API_URL}/api/stream/${subject_id}?detail_path=${encodeURIComponent(slug || '')}&se=${season}&ep=${episode}`;
@@ -373,7 +382,7 @@ app.get('/api/stream', async (req, res) => {
     }
   }
 
-  // 1. Fetch from backend API (Try requested se/ep first, then fallback se=1/ep=1 if empty)
+  // 1. Fetch from backend API
   try {
     let data = await fetchBackendStream(s, e);
     let hasSources = Array.isArray(data?.sources) && data.sources.length > 0;
@@ -388,6 +397,24 @@ app.get('/api/stream', async (req, res) => {
       const altDash = Array.isArray(altData?.dash) && altData.dash.length > 0;
       const altHls = Array.isArray(altData?.hls) && altData.hls.length > 0;
       if (altData && altData.has_resource && (altSources || altDash || altHls)) {
+        data = altData;
+        hasSources = altSources;
+        hasDash = altDash;
+        hasHls = altHls;
+      }
+    }
+
+    if (data && data.has_resource && (hasSources || hasDash || hasHls)) {
+      const host = getHostUrl(req);
+      if (data.sources) data.sources.forEach(src => { if (src.url) src.url = `${host}/api/proxy?url=${encodeURIComponent(src.url)}`; });
+      if (data.dash) data.dash.forEach(d => { if (d.url) d.url = `${host}/api/proxy?url=${encodeURIComponent(d.url)}`; });
+      if (data.hls) data.hls.forEach(h => { if (h.url) h.url = `${host}/api/proxy?url=${encodeURIComponent(h.url)}`; });
+
+      streamMemoryCache.set(cacheKey, { data, ts: Date.now() });
+      res.setHeader('Cache-Control', 'public, max-age=180, s-maxage=300');
+      return res.json(data);
+    }
+  } catch (err) {}
         data = altData;
         hasSources = altSources;
         hasDash = altDash;
