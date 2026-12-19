@@ -2801,6 +2801,14 @@ function initArtPlayer() {
   const container = document.getElementById('artplayer-app');
   if (!container) return;
 
+  // Keep Fly.io proxy connection warm during playback to prevent container sleep
+  if (window.__keepAliveTimer) clearInterval(window.__keepAliveTimer);
+  window.__keepAliveTimer = setInterval(() => {
+    if (window.__artPlayer && window.__artPlayer.playing) {
+      fetch('/api/ping').catch(() => {});
+    }
+  }, 25000);
+
   const src = stream.src;
   const type = stream.type || 'video/mp4';
   const isDASH = type === 'application/dash+xml';

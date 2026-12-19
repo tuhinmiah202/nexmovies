@@ -132,9 +132,6 @@ app.get('/api/proxy', async (req, res) => {
   const { url, download, title, filename } = req.query;
   if (!url) return res.status(400).send('Missing url');
 
-  req.setTimeout(60000, () => { try { req.destroy(); } catch (e) {} });
-  res.setTimeout(60000, () => { try { res.destroy(); } catch (e) {} });
-
   const isDownload = download === '1' || !!filename || !!title;
 
   try {
@@ -231,6 +228,9 @@ app.get('/api/proxy', async (req, res) => {
     console.error('Proxy error:', e);
     if (!res.headersSent) res.status(500).send('Proxy failed');
   }
+});
+
+app.get('/api/ping', (req, res) => res.send('pong'));
 });
 
 app.get('/api/dash-manifest', async (req, res) => {

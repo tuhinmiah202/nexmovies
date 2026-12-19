@@ -1,30 +1,17 @@
-# fly.toml app configuration file generated for moviebox-frontend on 2026-07-30T23:40:30+06:00
-#
-# See https://fly.io/docs/reference/configuration/ for information about how to use this file.
-#
-
-app = 'moviebox-frontend'
-primary_region = 'sin'
+# Fly.io deployment configuration for Nexmovies
+# Prevents Fly.io from automatically stopping/suspending the container during video playback
+app = "nexmovies"
 
 [build]
-[env]
-  NODE_ENV = 'production'
-  PORT = '7860'
 
 [http_service]
-  internal_port = 7860
+  internal_port = 8080
   force_https = true
-  auto_stop_machines = 'stop'
+  auto_stop_machines = false
   auto_start_machines = true
-  min_machines_running = 0
-
-  [http_service.concurrency]
-    type = 'requests'
-    hard_limit = 2500
-    soft_limit = 2000
+  min_machines_running = 1
+  processes = ["app"]
 
 [[vm]]
-  memory = '512mb'
-  cpu_kind = 'shared'
-  cpus = 1
-  memory_mb = 512
+  size = "shared-cpu-1x"
+  memory = "512mb"
