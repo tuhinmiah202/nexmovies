@@ -376,7 +376,10 @@ app.get('/api/stream', async (req, res) => {
     }
 
     if (data && data.has_resource && (hasSources || hasDash || hasHls)) {
-      // Direct CDN playback from client browser (bypasses Fly.io server IP rate-limit 429)
+      const host = getHostUrl(req);
+      if (data.sources) data.sources.forEach(src => { if (src.url) src.url = `${host}/api/proxy?url=${encodeURIComponent(src.url)}`; });
+      if (data.dash) data.dash.forEach(d => { if (d.url) d.url = `${host}/api/proxy?url=${encodeURIComponent(d.url)}`; });
+      if (data.hls) data.hls.forEach(h => { if (h.url) h.url = `${host}/api/proxy?url=${encodeURIComponent(h.url)}`; });
       return res.json(data);
     }
   } catch (err) {}
@@ -395,44 +398,14 @@ app.get('/api/stream', async (req, res) => {
     const hasDash = Array.isArray(play?.dash) && play.dash.length > 0;
 
     if (directData && play && (hasStreams || hasDash)) {
-      const sources = (play.streams || []).map(src => ({ ...src, url: src.url, resolution: (src.resolutions || '') + 'p' }));
-      const dash = (play.dash || []).map(d => ({ ...d, url: d.url }));
+      const host = getHostUrl(req);
+      const sources = (play.streams || []).map(src => ({ ...src, url: `${host}/api/proxy?url=${encodeURIComponent(src.url)}`, resolution: (src.resolutions || '') + 'p' }));
+      const dash = (play.dash || []).map(d => ({ ...d, url: `${host}/api/proxy?url=${encodeURIComponent(d.url)}` }));
       return res.json({ subject_id, se: s, ep: e, has_resource: true, sources, dash, hls: play.hls || [] });
     }
   } catch (err) {}
 
-  // 3. Fallback to detail post/resource stream extraction (only for full-length video resources > 15 mins)
-  try {
-    const detailRes = await fetch(`${API_URL}/detail/${encodeURIComponent(slug || '')}`).then(r => r.json());
-    const posts = detailRes?.data?.subject?.postList?.items || [];
-
-    let fallbackVideoUrl = '';
-    if (posts.length > 0) {
-      for (const p of posts) {
-        if (p.media && p.media.video && p.media.video[0] && p.media.video[0].url) {
-          const dur = p.media.video[0].duration || 0;
-          if (dur > 900) { // Must be longer than 15 mins (excludes 2-min trailers)
-            fallbackVideoUrl = p.media.video[0].url;
-            break;
-          }
-        }
-      }
-    }
-
-    if (fallbackVideoUrl) {
-      const host = getHostUrl(req);
-      const proxyUrl = `${host}/api/proxy?url=${encodeURIComponent(fallbackVideoUrl)}`;
-      return res.json({
-        subject_id,
-        se: s,
-        ep: e,
-        has_resource: true,
-        sources: [{ url: proxyUrl, resolution: '480p', label: '480p (CAM)' }],
-        dash: [],
-        hls: []
-      });
-    }
-  } catch (e) {}
+  res.status(404).json({ error: 'Stream not found' });
 
   res.status(404).json({ error: 'Stream not found' });
 });

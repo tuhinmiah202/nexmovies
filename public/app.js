@@ -82,10 +82,6 @@ function get720pOr480pQuality(qualities) {
 
 function getProxyUrl(url) {
   if (!url) return '';
-  // Direct CDN links with CORS enabled don't need server proxy (bypasses Data Center IP 429 blocks)
-  if (url.includes('hakunaymatata.com') || url.includes('aoneroom.com') || url.includes('macdn.aoneroom.com')) {
-    return url;
-  }
   if (url.includes('/api/proxy')) return url;
   return resolveApiUrl(`/api/proxy?url=${encodeURIComponent(url)}`);
 }
@@ -2329,20 +2325,8 @@ async function openDetail(source, type, id, slug) {
       } catch (e) {}
     }
 
-    // Filter valid sources + Smart Signature Verifier (excludes expired signatures > 15 mins old)
-    const currentUnixTs = Math.floor(Date.now() / 1000);
-    const validSources = (streamData && streamData.sources || []).filter(s => {
-      if (!s.url || s.url.length === 0) return false;
-      const tMatch = s.url.match(/[?&]t=(\d+)/);
-      if (tMatch && tMatch[1]) {
-        const urlTs = parseInt(tMatch[1]);
-        if (urlTs && (currentUnixTs - urlTs > 900)) { // Expired signature
-          return false;
-        }
-      }
-      return true;
-    });
-
+    // Filter valid sources
+    const validSources = (streamData && streamData.sources || []).filter(s => s.url && s.url.length > 0);
     const validDASH = (streamData && streamData.dash || []).filter(d => d.url && d.url.length > 0);
     const validHLS = (streamData && streamData.hls || []).filter(h => h.url && h.url.length > 0);
 
