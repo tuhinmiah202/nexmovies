@@ -159,7 +159,11 @@ app.get('/api/proxy', async (req, res) => {
         'Referer': 'https://movie-box.co/'
       };
       if (req.headers.range) retryHeaders['Range'] = req.headers.range;
-      response = await fetch(url, { headers: retryHeaders, redirect: 'follow' });
+      response = await fetch(url, {
+        headers: retryHeaders,
+        redirect: 'follow',
+        agent: (_parsedURL) => _parsedURL.protocol === 'http:' ? httpAgent : httpsAgent
+      });
     }
 
     if (!response.ok && response.status !== 206) {
