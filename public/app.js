@@ -2329,8 +2329,20 @@ async function openDetail(source, type, id, slug) {
       } catch (e) {}
     }
 
-    // Filter valid sources
-    const validSources = (streamData && streamData.sources || []).filter(s => s.url && s.url.length > 0);
+    // Filter valid sources + Smart Signature Verifier (excludes expired signatures > 15 mins old)
+    const currentUnixTs = Math.floor(Date.now() / 1000);
+    const validSources = (streamData && streamData.sources || []).filter(s => {
+      if (!s.url || s.url.length === 0) return false;
+      const tMatch = s.url.match(/[?&]t=(\d+)/);
+      if (tMatch && tMatch[1]) {
+        const urlTs = parseInt(tMatch[1]);
+        if (urlTs && (currentUnixTs - urlTs > 900)) { // Expired signature
+          return false;
+        }
+      }
+      return true;
+    });
+
     const validDASH = (streamData && streamData.dash || []).filter(d => d.url && d.url.length > 0);
     const validHLS = (streamData && streamData.hls || []).filter(h => h.url && h.url.length > 0);
 
