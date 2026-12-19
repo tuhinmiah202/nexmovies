@@ -127,33 +127,6 @@ function rewriteM3u8Playlist(m3u8Text, originalUrl, req) {
   return rewrittenLines.join('\n');
 }
 
-const USER_AGENTS = [
-  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
-  'Mozilla/5.0 (iPhone; CPU iPhone OS 17_4 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4 Mobile/15E148 Safari/604.1',
-  'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/123.0.0.0 Safari/537.36',
-  'Mozilla/5.0 (Linux; Android 14; SM-S918B) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36',
-  'Mozilla/5.0 (iPad; CPU OS 17_4 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4 Mobile/15E148 Safari/604.1',
-  'Mozilla/5.0 (SMART-TV; Linux; Tizen 6.0) AppleWebKit/537.36 (KHTML, like Gecko) SamsungBrowser/4.0 Chrome/76.0.3809.146 TV Safari/537.36'
-];
-
-let uaIndex = 0;
-function getRandomUserAgent() {
-  uaIndex = (uaIndex + 1) % USER_AGENTS.length;
-  return USER_AGENTS[uaIndex];
-}
-
-function getCdnHeaders(ua) {
-  return {
-    'User-Agent': ua || getRandomUserAgent(),
-    'Accept': '*/*',
-    'Accept-Language': 'en-US,en;q=0.9',
-    'Origin': 'https://moviebox.ph',
-    'Referer': 'https://moviebox.ph/'
-  };
-}
-
-const sleep = (ms) => new Promise(resolve => setTimeout(resolve, ms));
-
 // --- STABLE VIDEO PROXY WITH HTTPS SSL SUPPORT & DIRECT DOWNLOAD ---
 app.get('/api/proxy', async (req, res) => {
   const { url, download, title, filename } = req.query;
@@ -161,77 +134,61 @@ app.get('/api/proxy', async (req, res) => {
 
   const isDownload = download === '1' || !!filename || !!title;
 
-  let response = null;
-  let attempts = 0;
-  const maxAttempts = 3;
-
-  while (attempts < maxAttempts) {
-    attempts++;
-    const currentUa = getRandomUserAgent();
-    let proxyHeaders = getCdnHeaders(currentUa);
+  try {
+    let proxyHeaders = { ...CDN_HEADERS };
     if (req.headers.range) {
       proxyHeaders['Range'] = req.headers.range;
     }
 
-    try {
-      const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), 25000);
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 30000);
 
-      response = await fetch(url, {
-        headers: proxyHeaders,
-        redirect: 'follow',
-        agent: (_parsedURL) => _parsedURL.protocol === 'http:' ? httpAgent : httpsAgent,
-        signal: controller.signal
-      });
-      clearTimeout(timeout);
+    let response = await fetch(url, {
+      headers: proxyHeaders,
+      redirect: 'follow',
+      agent: (_parsedURL) => _parsedURL.protocol === 'http:' ? httpAgent : httpsAgent,
+      signal: controller.signal
+    });
+    clearTimeout(timeout);
 
-      if (response.ok || response.status === 206) {
-        break;
-      }
-
-      // If Moviebox CDN returns 429 Too Many Requests or 403 Forbidden: backoff and retry with another UA
-      if (response.status === 429 || response.status === 403 || response.status >= 500) {
-        if (attempts < maxAttempts) {
-          await sleep(attempts * 300); // 300ms, 600ms backoff
-          continue;
-        }
-      }
-    } catch (err) {
-      if (attempts < maxAttempts) {
-        await sleep(attempts * 300);
-        continue;
-      }
+    if (response.status === 429 || response.status === 403) {
+      const retryHeaders = {
+        'User-Agent': 'OkHttp/4.9.0',
+        'Accept': '*/*',
+        'Origin': 'https://movie-box.co',
+        'Referer': 'https://movie-box.co/'
+      };
+      if (req.headers.range) retryHeaders['Range'] = req.headers.range;
+      response = await fetch(url, { headers: retryHeaders, redirect: 'follow' });
     }
-  }
 
-  if (!response || (!response.ok && response.status !== 206)) {
-    const status = response ? response.status : 500;
-    console.error(`CDN Proxy status error: ${status} for ${url}`);
-    return res.status(status).send('CDN response error');
-  }
-
-  res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Access-Control-Expose-Headers', '*');
-  res.setHeader('Accept-Ranges', 'bytes');
-
-  const contentType = (response.headers.get('content-type') || '').toLowerCase();
-  const isMpd = contentType.includes('dash+xml') || url.includes('.mpd');
-  const isM3u8 = contentType.includes('mpegurl') || url.includes('.m3u8');
-
-  // Intercept and rewrite manifest playlists so sub-segment chunk requests are proxied with CDN headers
-  if (!isDownload && (isMpd || isM3u8)) {
-    const rawText = await response.text();
-    let rewritten = rawText;
-    if (isMpd) {
-      rewritten = rewriteMpdManifest(rawText, url, req);
-      res.setHeader('Content-Type', 'application/dash+xml');
-    } else if (isM3u8) {
-      rewritten = rewriteM3u8Playlist(rawText, url, req);
-      res.setHeader('Content-Type', 'application/x-mpegURL');
+    if (!response.ok && response.status !== 206) {
+      console.error(`CDN Proxy status error: ${response.status} for ${url}`);
+      return res.status(response.status).send('CDN response error');
     }
-    res.setHeader('Content-Length', Buffer.byteLength(rewritten, 'utf-8'));
-    return res.status(200).send(rewritten);
-  }
+
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    res.setHeader('Access-Control-Expose-Headers', '*');
+    res.setHeader('Accept-Ranges', 'bytes');
+
+    const contentType = (response.headers.get('content-type') || '').toLowerCase();
+    const isMpd = contentType.includes('dash+xml') || url.includes('.mpd');
+    const isM3u8 = contentType.includes('mpegurl') || url.includes('.m3u8');
+
+    // Intercept and rewrite manifest playlists so sub-segment chunk requests are proxied with CDN headers
+    if (!isDownload && (isMpd || isM3u8)) {
+      const rawText = await response.text();
+      let rewritten = rawText;
+      if (isMpd) {
+        rewritten = rewriteMpdManifest(rawText, url, req);
+        res.setHeader('Content-Type', 'application/dash+xml');
+      } else if (isM3u8) {
+        rewritten = rewriteM3u8Playlist(rawText, url, req);
+        res.setHeader('Content-Type', 'application/x-mpegURL');
+      }
+      res.setHeader('Content-Length', Buffer.byteLength(rewritten, 'utf-8'));
+      return res.status(200).send(rewritten);
+    }
 
     if (response.headers.get('content-length')) res.setHeader('Content-Length', response.headers.get('content-length'));
     if (response.headers.get('content-range')) res.setHeader('Content-Range', response.headers.get('content-range'));
