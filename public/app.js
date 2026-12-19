@@ -1042,8 +1042,10 @@ async function loadHomePage() {
       const parsed = JSON.parse(rawCache);
       if (parsed && Array.isArray(parsed.sections) && parsed.sections.length > 0) {
         contentArea.innerHTML = renderHomeContent(parsed.sections, parsed.heroSlides || []);
-        initHeroCarousel();
+        attachCardListeners();
         bindRowArrows();
+        bindSectionLinks();
+        initHeroBanner();
         initMostTrending();
         hasRenderedCache = true;
       }
@@ -1091,8 +1093,10 @@ async function loadHomePage() {
   } catch (e) {}
 
   contentArea.innerHTML = renderHomeContent(sections, heroSlides);
-  initHeroCarousel();
+  attachCardListeners();
   bindRowArrows();
+  bindSectionLinks();
+  initHeroBanner();
   initMostTrending();
 
   // Top IMDB Rated — horizontal row
@@ -2039,6 +2043,27 @@ function attachCardListeners() {
     });
   });
 }
+
+// Global event delegation for all movie cards (fail-safe for dynamically loaded cards)
+document.addEventListener('click', (e) => {
+  const card = e.target.closest('.movie-card');
+  if (!card) return;
+  if (e.target.closest('[data-action="download"]') || e.target.closest('.remove-cw-btn') || e.target.closest('.see-more-card')) return;
+
+  const source = card.dataset.source || 'nexmovies';
+  const type = card.dataset.type || 'movie';
+  const id = card.dataset.id || '';
+  const slug = card.dataset.slug || '';
+
+  if (card.classList.contains('continue-card')) {
+    const seek = parseFloat(card.dataset.seek) || 0;
+    if (seek > 5) window.__pendingSeek = seek;
+  }
+
+  if (id || slug) {
+    openDetail(source, type, id, slug);
+  }
+});
 
 // --- Direct Download Manager Helpers ---
 function showDownloadToast(msg) {
