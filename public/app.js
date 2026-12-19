@@ -82,6 +82,10 @@ function get720pOr480pQuality(qualities) {
 
 function getProxyUrl(url) {
   if (!url) return '';
+  // Direct CDN links with CORS enabled don't need server proxy (bypasses Data Center IP 429 blocks)
+  if (url.includes('hakunaymatata.com') || url.includes('aoneroom.com') || url.includes('macdn.aoneroom.com')) {
+    return url;
+  }
   if (url.includes('/api/proxy')) return url;
   return resolveApiUrl(`/api/proxy?url=${encodeURIComponent(url)}`);
 }

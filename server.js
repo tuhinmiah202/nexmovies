@@ -376,10 +376,7 @@ app.get('/api/stream', async (req, res) => {
     }
 
     if (data && data.has_resource && (hasSources || hasDash || hasHls)) {
-      const host = getHostUrl(req);
-      if (data.sources) data.sources.forEach(src => { if (src.url) src.url = `${host}/api/proxy?url=${encodeURIComponent(src.url)}`; });
-      if (data.dash) data.dash.forEach(d => { if (d.url) d.url = `${host}/api/proxy?url=${encodeURIComponent(d.url)}`; });
-      if (data.hls) data.hls.forEach(h => { if (h.url) h.url = `${host}/api/proxy?url=${encodeURIComponent(h.url)}`; });
+      // Direct CDN playback from client browser (bypasses Fly.io server IP rate-limit 429)
       return res.json(data);
     }
   } catch (err) {}
@@ -398,9 +395,8 @@ app.get('/api/stream', async (req, res) => {
     const hasDash = Array.isArray(play?.dash) && play.dash.length > 0;
 
     if (directData && play && (hasStreams || hasDash)) {
-      const host = getHostUrl(req);
-      const sources = (play.streams || []).map(src => ({ ...src, url: `${host}/api/proxy?url=${encodeURIComponent(src.url)}`, resolution: (src.resolutions || '') + 'p' }));
-      const dash = (play.dash || []).map(d => ({ ...d, url: `${host}/api/proxy?url=${encodeURIComponent(d.url)}` }));
+      const sources = (play.streams || []).map(src => ({ ...src, url: src.url, resolution: (src.resolutions || '') + 'p' }));
+      const dash = (play.dash || []).map(d => ({ ...d, url: d.url }));
       return res.json({ subject_id, se: s, ep: e, has_resource: true, sources, dash, hls: play.hls || [] });
     }
   } catch (err) {}
