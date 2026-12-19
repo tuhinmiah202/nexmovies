@@ -82,7 +82,27 @@ function get720pOr480pQuality(qualities) {
 
 function getProxyUrl(url) {
   if (!url) return '';
-  if (url.includes('/api/proxy')) return url;
+
+  const isVercelOrStatic = window.location.hostname.includes('vercel.app') ||
+                           window.location.hostname.includes('pages.dev') ||
+                           window.location.hostname.includes('netlify.app') ||
+                           window.location.hostname.includes('github.io');
+
+  // If already proxied, extract raw CDN URL if on Vercel/static host to bypass Vercel Serverless limits
+  if (url.includes('/api/proxy?url=')) {
+    if (isVercelOrStatic) {
+      const parts = url.split('/api/proxy?url=');
+      if (parts[1]) return decodeURIComponent(parts[1]);
+    }
+    return url;
+  }
+
+  // On Vercel/static hosts, direct CDN URLs allow CORS (Access-Control-Allow-Origin: *).
+  // Play direct CDN URLs to bypass Vercel's 4.5MB response payload & 10s execution limits!
+  if (isVercelOrStatic && (url.startsWith('http://') || url.startsWith('https://'))) {
+    return url;
+  }
+
   return resolveApiUrl(`/api/proxy?url=${encodeURIComponent(url)}`);
 }
 
