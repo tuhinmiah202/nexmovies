@@ -401,9 +401,6 @@ function detailBack() {
   stopDetailAdTimer();
   stopCurrentTranscode();
   destroyPlayers();
-
-  try { history.pushState({}, "", window.location.pathname); } catch (e) {}
-
   const st = window.__browseState || { page: 'home', section: null, query: '' };
   currentPage = st.page || 'home';
   currentSection = st.section || null;
@@ -789,19 +786,6 @@ async function loadPage() {
   stopCurrentTranscode();
   destroyPlayers();
 
-  // Handle page reload/refresh on Details page
-  const urlParams = new URLSearchParams(window.location.search);
-  const vId = urlParams.get('v') || urlParams.get('id');
-  const vSlug = urlParams.get('slug') || vId;
-  const vType = urlParams.get('type') || 'movie';
-  const vSource = urlParams.get('source') || 'nexmovies';
-
-  if ((vId || vSlug) && !window.__initialDetailLoaded) {
-    window.__initialDetailLoaded = true;
-    openDetail(vSource, vType, vId, vSlug);
-    return;
-  }
-
   showLoading();
   contentArea.innerHTML = '';
   if (currentSection) {
@@ -934,62 +918,38 @@ function renderContinueWatchingRow() {
 
 // --- Home page with sectioned layout ---
 async function loadHomePage() {
-  // Instant render from localStorage cache if available (Zero black screen delay!)
-  const cachedHome = localStorage.getItem('nexmovies_home_cache');
-  if (cachedHome && !contentArea.children.length) {
-    try {
-      const parsed = JSON.parse(cachedHome);
-      if (parsed && parsed.sections && parsed.sections.length) {
-        renderHomePageFromData(parsed.sections, parsed.heroSlides || []);
-      }
-    } catch (e) {}
-  }
+  // Show light skeletons while we fetch data to avoid blank content
+  contentArea.innerHTML = `<div class="hero-banner skeleton-hero" style="height:400px;margin-bottom:32px;border-radius:12px;background:linear-gradient(90deg,#0d0d0d,#111)"></div><div id="skeletonRows"></div>`;
 
-  if (!contentArea.children.length) {
-    contentArea.innerHTML = `<div class="hero-banner skeleton-hero" style="height:400px;margin-bottom:32px;border-radius:12px;background:linear-gradient(90deg,#0d0d0d,#111)"></div><div id="skeletonRows"></div>`;
-  }
-
-  // Fetch /api/home and /api/recent-movies IN PARALLEL
-  const [homeRes, recentRes] = await Promise.allSettled([
-    apiFetch('/api/home'),
-    apiFetch('/api/recent-movies')
-  ]);
-
-  const data = homeRes.status === 'fulfilled' ? homeRes.value : { sections: [] };
+  const data = await apiFetch('/api/home');
   const sections = data.sections || [];
 
   if (!sections.length) {
-    if (!contentArea.querySelector('.hero-banner')) {
-      contentArea.innerHTML = '<div class="no-results"><p>No content found</p></div>';
-    }
+    contentArea.innerHTML = '<div class="no-results"><p>No content found</p></div>';
     return;
   }
 
+  // Hero carousel — pull ONLY from the "Recently Released Movies" collection
+  // (movie-only feed with proper backdrops, year, genre and rating).
   let heroSlides = [];
-  if (recentRes.status === 'fulfilled' && recentRes.value && recentRes.value.items) {
-    heroSlides = (recentRes.value.items || []).filter(it => it.type === 'movie' && it.backdrop);
-  }
+  try {
+    const rec = await apiFetch('/api/recent-movies');
+    heroSlides = (rec.items || []).filter(it => it.type === 'movie' && it.backdrop);
+  } catch (e) { heroSlides = []; }
 
+  // Fallback only if the recent-movies feed is unavailable: use the Banner
+  // section so the hero never renders empty.
+  let heroRowTitle = null; // home section hidden from the rows because it's in the hero
   if (!heroSlides.length) {
     const banner = sections.find(s => /banner/i.test(s.title));
     if (banner && banner.items.length) {
+      heroRowTitle = banner.title;
       banner.items.forEach(it => {
         const img = it.backdrop || it.poster || '';
         if (img) heroSlides.push(it);
       });
     }
   }
-
-  // Save fresh response to localStorage for instant load next time
-  try {
-    localStorage.setItem('nexmovies_home_cache', JSON.stringify({ sections, heroSlides }));
-  } catch (e) {}
-
-  renderHomePageFromData(sections, heroSlides);
-}
-
-function renderHomePageFromData(sections, heroSlides) {
-  let heroRowTitle = null;
   const hero = heroSlides.length > 0 ? heroSlides[0] : null;
 
   let html = '';
@@ -2153,11 +2113,10 @@ async function openDetail(source, type, id, slug) {
   captureBrowseState();
   startDetailAdTimer();
 
-  // Push to history with URL parameters for page reload support
-  const detailQuery = `?v=${encodeURIComponent(id || slug)}&type=${type || 'movie'}&source=${source || 'nexmovies'}${slug ? `&slug=${encodeURIComponent(slug)}` : ''}`;
-  try {
-    history.pushState({ detail: id, source, type, slug }, "", detailQuery);
-  } catch (e) {}
+  // Push to history for back button support
+  if (!document.querySelector('.detail-page')) {
+    history.pushState({ detail: id }, "");
+  }
 
   // Instant Skeleton Render (Zero Black Screen Delay!)
   const card = document.querySelector(`.movie-card[data-id="${id}"]`) || document.querySelector(`.movie-card[data-slug="${slug}"]`);
@@ -3050,12 +3009,7 @@ function initArtPlayer() {
 
   art.on('error', (error) => {
     console.error('ArtPlayer error:', error);
-    // Ignore transient 0s initialization error on Fly.io if player connects within 600ms
-    setTimeout(() => {
-      if (art && art.video && (art.video.paused || art.video.readyState < 2)) {
-        refreshExpiredStreamAndResume();
-      }
-    }, 600);
+    refreshExpiredStreamAndResume();
   });
 
   function applyPendingSeek() {
