@@ -2387,20 +2387,29 @@ async function openDetail(source, type, id, slug) {
       formatLabel = `MP4 (${defaultQuality.label})`;
       resolutions = mp4Qualities.map(q => ({ height: q.height, label: q.label, url: q.url }));
       qualityPlan = mp4Qualities.map(q => ({ ...q }));
-    } else if (dashPlayable) {
-      playerSrc = dashEntry.url;
+    } else if (dashEntry) {
+      playerSrc = getProxyUrl(dashEntry.url);
       playerType = 'application/dash+xml';
-      formatLabel = dashIsHevc ? 'API Stream (DASH/H.265)' : 'API Stream (DASH)';
+      formatLabel = 'API Stream (DASH)';
       resolutions = dashRes;
       qualityPlan = dashRes.map(r => ({ height: r.height, label: r.label || r.height + 'p', kind: 'dash', url: '' }));
     } else if (validHLS.length > 0) {
-      playerSrc = validHLS[0].url;
+      playerSrc = getProxyUrl(validHLS[0].url);
       playerType = 'application/x-mpegURL';
       formatLabel = 'HLS Streaming';
-    } else if (source === 'tmdb') {
+    } else {
       isEmbed = true;
       formatLabel = 'External Multi-Server';
-      const servers = getEmbedServers(type === 'tv' ? 'tv' : 'movie', id);
+      let tmdbId = id;
+      if (detail && detail.title) {
+        try {
+          const tmdbResult = await fetch(`https://api.themoviedb.org/3/search/multi?api_key=2dca580c2a14b55200e784d157207b4d&query=${encodeURIComponent(detail.title || '')}`).then(r => r.json());
+          const matched = (tmdbResult.results || []).find(it => (it.media_type === 'movie' || it.media_type === 'tv'));
+          if (matched) tmdbId = matched.id;
+        } catch (e) {}
+      }
+      const targetId = tmdbId || id;
+      const servers = getEmbedServers(type === 'tv' ? 'tv' : 'movie', targetId);
       playerSrc = servers[0].url;
       resolutions = servers;
     }
