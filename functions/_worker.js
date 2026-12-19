@@ -230,6 +230,17 @@ export default {
           redirect: 'follow'
         });
 
+        if (response.status === 429 || response.status === 403) {
+          const retryHeaders = new Headers({
+            'User-Agent': 'OkHttp/4.9.0',
+            'Accept': '*/*',
+            'Origin': 'https://movie-box.co',
+            'Referer': 'https://movie-box.co/'
+          });
+          if (request.headers.get('range')) retryHeaders.set('Range', request.headers.get('range'));
+          response = await fetch(targetUrl, { headers: retryHeaders, redirect: 'follow' });
+        }
+
         const newHeaders = new Headers(response.headers);
         newHeaders.set('Access-Control-Allow-Origin', '*');
         newHeaders.set('Access-Control-Allow-Methods', 'GET, HEAD, POST, OPTIONS');
