@@ -2815,7 +2815,7 @@ async function openDetail(source, type, id, slug) {
 
     // Bind server switcher buttons
     document.querySelectorAll('#serverTabs .server-tab').forEach(btn => {
-      btn.addEventListener('click', () => {
+      btn.addEventListener('click', async () => {
         document.querySelectorAll('#serverTabs .server-tab').forEach(b => b.classList.remove('active'));
         btn.classList.add('active');
         const serverKey = btn.dataset.server;
@@ -2826,11 +2826,28 @@ async function openDetail(source, type, id, slug) {
             initArtPlayer();
           }
         } else {
-          const servers = getEmbedServers(type === 'tv' ? 'tv' : 'movie', id || slug, (savedProgress?.se || 1), (savedProgress?.ep || 1));
+          showLoading();
+          const isTv = type === 'tv';
+          let targetTmdbId = window.__matchedTmdbId;
+          if (!targetTmdbId && currentDetail && currentDetail.title) {
+            try {
+              const tmdbRes = await fetch(`https://api.themoviedb.org/3/search/multi?api_key=2dca580c2a14b55200e784d157207b4d&query=${encodeURIComponent(currentDetail.title)}`).then(r => r.json());
+              const m = (tmdbRes.results || []).find(it => (it.media_type === 'movie' || it.media_type === 'tv'));
+              if (m) {
+                targetTmdbId = m.id;
+                window.__matchedTmdbId = targetTmdbId;
+              }
+            } catch (e) {}
+          }
+          hideLoading();
+
+          const resolvedId = targetTmdbId || id;
+          const servers = getEmbedServers(isTv ? 'tv' : 'movie', resolvedId, (savedProgress?.se || 1), (savedProgress?.ep || 1));
           let targetServer = servers[0];
           if (serverKey === 'yapgrid') targetServer = servers[0];
           else if (serverKey === 'vidcore') targetServer = servers[1] || servers[0];
           else if (serverKey === 'multiembed') targetServer = servers[2] || servers[0];
+          else if (serverKey === '2embed') targetServer = servers[3] || servers[0];
 
           destroyPlayers();
           initEmbedPlayer(targetServer.url, servers);
