@@ -10,11 +10,11 @@ const PORT = process.env.PORT || 8080;
 const API_URL = 'https://moviebox-api-steel.vercel.app';
 
 const CDN_HEADERS = {
-  'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+  'User-Agent': 'OkHttp/4.9.0',
   'Accept': '*/*',
   'Accept-Language': 'en-US,en;q=0.9',
-  'Origin': 'https://moviebox.ph',
-  'Referer': 'https://moviebox.ph/'
+  'Origin': 'https://movie-box.co',
+  'Referer': 'https://movie-box.co/'
 };
 
 // Helper to construct secure HTTPS host URL for proxy links
