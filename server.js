@@ -132,66 +132,49 @@ app.get('/api/proxy', async (req, res) => {
   const { url, download, title, filename } = req.query;
   if (!url) return res.status(400).send('Missing url');
 
+  res.setHeader('Access-Control-Allow-Origin', '*');
+  res.setHeader('Access-Control-Allow-Methods', 'GET, OPTIONS');
+  res.setHeader('Access-Control-Expose-Headers', '*');
+
   const isDownload = download === '1' || !!filename || !!title;
+  const isMpd = url.includes('.mpd');
+  const isM3u8 = url.includes('.m3u8');
 
-  try {
-    let proxyHeaders = { ...CDN_HEADERS };
-    if (req.headers.range) {
-      proxyHeaders['Range'] = req.headers.range;
-    }
+  // 1. If downloading or fetching playlist manifests (.mpd / .m3u8), proxy through server
+  if (isDownload || isMpd || isM3u8) {
+    try {
+      let proxyHeaders = { ...CDN_HEADERS };
+      if (req.headers.range) proxyHeaders['Range'] = req.headers.range;
 
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 30000);
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 20000);
 
-    let response = await fetch(url, {
-      headers: proxyHeaders,
-      redirect: 'follow',
-      agent: (_parsedURL) => _parsedURL.protocol === 'http:' ? httpAgent : httpsAgent,
-      signal: controller.signal
-    });
-    clearTimeout(timeout);
-
-    if (response.status === 429 || response.status === 403) {
-      const retryHeaders = {
-        'User-Agent': 'OkHttp/4.12.0',
-        'Accept': '*/*',
-        'Referer': 'https://moviebox.ph/'
-      };
-      if (req.headers.range) retryHeaders['Range'] = req.headers.range;
-      response = await fetch(url, {
-        headers: retryHeaders,
+      const response = await fetch(url, {
+        headers: proxyHeaders,
         redirect: 'follow',
-        agent: (_parsedURL) => _parsedURL.protocol === 'http:' ? httpAgent : httpsAgent
+        agent: (_parsedURL) => _parsedURL.protocol === 'http:' ? httpAgent : httpsAgent,
+        signal: controller.signal
       });
-    }
+      clearTimeout(timeout);
 
-    if (!response.ok && response.status !== 206) {
-      console.error(`CDN Proxy status error: ${response.status} for ${url}`);
-      return res.status(response.status).send('CDN response error');
-    }
-
-    res.setHeader('Access-Control-Allow-Origin', '*');
-    res.setHeader('Access-Control-Expose-Headers', '*');
-    res.setHeader('Accept-Ranges', 'bytes');
-
-    const contentType = (response.headers.get('content-type') || '').toLowerCase();
-    const isMpd = contentType.includes('dash+xml') || url.includes('.mpd');
-    const isM3u8 = contentType.includes('mpegurl') || url.includes('.m3u8');
-
-    // Intercept and rewrite manifest playlists so sub-segment chunk requests are proxied with CDN headers
-    if (!isDownload && (isMpd || isM3u8)) {
-      const rawText = await response.text();
-      let rewritten = rawText;
-      if (isMpd) {
-        rewritten = rewriteMpdManifest(rawText, url, req);
-        res.setHeader('Content-Type', 'application/dash+xml');
-      } else if (isM3u8) {
-        rewritten = rewriteM3u8Playlist(rawText, url, req);
-        res.setHeader('Content-Type', 'application/x-mpegURL');
+      if (response.ok || response.status === 206) {
+        if (isMpd || isM3u8) {
+          const rawText = await response.text();
+          let rewritten = isMpd ? rewriteMpdManifest(rawText, url, req) : rewriteM3u8Playlist(rawText, url, req);
+          res.setHeader('Content-Type', isMpd ? 'application/dash+xml' : 'application/x-mpegURL');
+          res.setHeader('Content-Length', Buffer.byteLength(rewritten, 'utf-8'));
+          return res.status(200).send(rewritten);
+        }
       }
-      res.setHeader('Content-Length', Buffer.byteLength(rewritten, 'utf-8'));
-      return res.status(200).send(rewritten);
-    }
+    } catch (e) {}
+  }
+
+  // 2. Direct 302 Redirect to CDN URL for all MP4 / video segment streams:
+  // - 0 KB Server Bandwidth used
+  // - Bypasses Fly.io/Render datacenter IP blocks completely
+  // - Eliminates 429 Too Many Requests
+  return res.redirect(302, url);
+});
 
     if (response.headers.get('content-length')) res.setHeader('Content-Length', response.headers.get('content-length'));
     if (response.headers.get('content-range')) res.setHeader('Content-Range', response.headers.get('content-range'));
