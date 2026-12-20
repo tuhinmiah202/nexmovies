@@ -2184,24 +2184,24 @@ function getEmbedServers(type, id, se, ep) {
   else if (savedLang.includes('spanish') || savedLang.includes('es')) langCode = 'es';
   else if (savedLang.includes('french') || savedLang.includes('fr')) langCode = 'fr';
   else if (savedLang.includes('bengali') || savedLang.includes('bn')) langCode = 'bn';
-  else if (savedLang.includes('tamil') || savedLang.includes('ta')) langCode = 'ta';
-  else if (savedLang.includes('telugu') || savedLang.includes('te')) langCode = 'te';
 
   const audioParams = `?audio_lang=${langCode}&audio=${langCode}&audio_track=${langCode}&audio_name=hindi&dub=${langCode}&ds_lang=${langCode}&language=hindi&preferred_lang=hindi&default_audio=hindi&ds=${langCode}`;
 
   if (type === 'tv') {
     return [
-      { name: 'Server 1 (MultiEmbed)', url: `https://multiembed.mov/?video_id=${id}&tmdb=1&s=${s}&e=${e}&audio_lang=${langCode}&dub=${langCode}&ds_lang=${langCode}` },
-      { name: 'Server 2 (VidCore)', url: `https://vidcore.org/embed/tv/${id}/${s}/${e}${audioParams}` },
-      { name: 'Server 3 (YapGrid)', url: `https://yapgrid.com/embed/tv/${id}/${s}/${e}${audioParams}` },
+      { name: 'Server 1 (Main API)', url: 'main_api' },
+      { name: 'Server 2 (YapGrid)', url: `https://yapgrid.com/embed/tv/${id}/${s}/${e}${audioParams}` },
+      { name: 'Server 3 (VidCore)', url: `https://vidcore.org/embed/tv/${id}/${s}/${e}${audioParams}` },
       { name: 'Server 4 (2Embed)', url: `https://www.2embed.cc/embedtv/${id}&s=${s}&e=${e}&audio_lang=${langCode}` },
+      { name: 'Server 5 (VidSrc)', url: `https://vidsrc.cc/v2/embed/tv/${id}/${s}/${e}` },
     ];
   }
   return [
-    { name: 'Server 1 (MultiEmbed)', url: `https://multiembed.mov/?video_id=${id}&tmdb=1&audio_lang=${langCode}&dub=${langCode}&ds_lang=${langCode}` },
-    { name: 'Server 2 (VidCore)', url: `https://vidcore.org/embed/movie/${id}${audioParams}` },
-    { name: 'Server 3 (YapGrid)', url: `https://yapgrid.com/embed/movie/${id}${audioParams}` },
+    { name: 'Server 1 (Main API)', url: 'main_api' },
+    { name: 'Server 2 (YapGrid)', url: `https://yapgrid.com/embed/movie/${id}${audioParams}` },
+    { name: 'Server 3 (VidCore)', url: `https://vidcore.org/embed/movie/${id}${audioParams}` },
     { name: 'Server 4 (2Embed)', url: `https://www.2embed.cc/embed/${id}?audio_lang=${langCode}` },
+    { name: 'Server 5 (VidSrc)', url: `https://vidsrc.cc/v2/embed/movie/${id}` },
   ];
 }
 
@@ -2233,6 +2233,13 @@ async function openDetail(source, type, id, slug) {
       <div class="detail-top">
         <div class="detail-player-wrap">
           <div class="buffer-tip-banner">💡 বেশি বাফার বা লোডিং হলে পেজটি একবার রিফ্রেশ দিন</div>
+          <div class="season-tabs server-tabs" id="serverTabs" style="margin-bottom:10px;display:flex;gap:8px;overflow-x:auto;">
+            <button class="season-tab server-tab active" data-server="main">Server 1 (Main API)</button>
+            <button class="season-tab server-tab" data-server="yapgrid">Server 2 (YapGrid)</button>
+            <button class="season-tab server-tab" data-server="vidcore">Server 3 (VidCore)</button>
+            <button class="season-tab server-tab" data-server="2embed">Server 4 (2Embed)</button>
+            <button class="season-tab server-tab" data-server="vidsrc">Server 5 (VidSrc)</button>
+          </div>
           <div class="player-wrap">
             <div class="player-frame" id="playerFrame">
               <div id="artplayer-app" class="skeleton-player" style="aspect-ratio:16/9;background:#111;display:flex;align-items:center;justify-content:center;color:#888;">
@@ -2633,19 +2640,16 @@ async function openDetail(source, type, id, slug) {
       }
 
       const serverTabsHtml = `
-        <div class="format-section">
-          <span class="format-title">Server</span>
-        </div>
-        <div class="season-tabs server-tabs" id="serverTabs">
+        <div class="season-tabs server-tabs" id="serverTabs" style="margin-bottom:12px;">
           <button class="season-tab server-tab active" data-server="main">Server 1 (Main API)</button>
-          <button class="season-tab server-tab" data-server="yapgrid">Server 2 (YapGrid)</button>
+          <button class="season-tab server-tab" data-server="multiembed">Server 2 (MultiEmbed)</button>
           <button class="season-tab server-tab" data-server="vidcore">Server 3 (VidCore)</button>
-          <button class="season-tab server-tab" data-server="multiembed">Server 4 (MultiEmbed)</button>
+          <button class="season-tab server-tab" data-server="yapgrid">Server 4 (YapGrid)</button>
+          <button class="season-tab server-tab" data-server="2embed">Server 5 (2Embed)</button>
         </div>`;
 
       resourcesHtml = `
         <div class="detail-resources">
-          ${serverTabsHtml}
           ${dubSelectorHtml}
           <div class="format-section">
             <span class="format-title">Format</span>
@@ -2660,25 +2664,21 @@ async function openDetail(source, type, id, slug) {
       const resource = detail.resource || {};
       const sourceName = resource.source || 'Nexmovies';
       const serverTabsHtml = `
-        <div class="format-section">
-          <span class="format-title">Server</span>
-        </div>
-        <div class="season-tabs server-tabs" id="serverTabs">
+        <div class="season-tabs server-tabs" id="serverTabs" style="margin-bottom:12px;">
           <button class="season-tab server-tab active" data-server="main">Server 1 (Main API)</button>
-          <button class="season-tab server-tab" data-server="yapgrid">Server 2 (YapGrid)</button>
+          <button class="season-tab server-tab" data-server="multiembed">Server 2 (MultiEmbed)</button>
           <button class="season-tab server-tab" data-server="vidcore">Server 3 (VidCore)</button>
-          <button class="season-tab server-tab" data-server="multiembed">Server 4 (MultiEmbed)</button>
+          <button class="season-tab server-tab" data-server="yapgrid">Server 4 (YapGrid)</button>
+          <button class="season-tab server-tab" data-server="2embed">Server 5 (2Embed)</button>
         </div>`;
 
       resourcesHtml = `
         <div class="detail-resources">
-          ${serverTabsHtml}
           ${dubSelectorHtml}
           <div class="format-section">
             <span class="format-title">Format</span>
             <span class="format-info">${esc(formatLabel)}</span>
-          </div>
-          <div class="resources-title">Resources</div>
+          </div>`;         <div class="resources-title">Resources</div>
           <div class="resources-source">Source: ${esc(sourceName)} | By ${esc(resource.uploadBy || 'N/A')}</div>
           <div class="ep-btn playing" style="text-align:left;padding:8px 12px;white-space:normal;font-size:12px;">
             <span class="equalizer"><span class="eq-bar"></span><span class="eq-bar"></span><span class="eq-bar"></span><span class="eq-bar"></span></span>
@@ -2757,6 +2757,7 @@ async function openDetail(source, type, id, slug) {
           <div class="detail-player-wrap">
             <div class="buffer-tip-banner">💡 বেশি বাফার বা লোডিং হলে পেজটি একবার রিফ্রেশ দিন</div>
             <div class="player-wrap">
+              ${serverTabsHtml}
               <div class="player-frame" id="playerFrame">
                 <div id="artplayer-app"></div>
               </div>
@@ -2821,8 +2822,10 @@ async function openDetail(source, type, id, slug) {
         const serverKey = btn.dataset.server;
 
         if (serverKey === 'main') {
-          if (window.__currentStream) {
+          const frame = document.getElementById('playerFrame');
+          if (frame) {
             destroyPlayers();
+            frame.innerHTML = '<div id="artplayer-app" style="width:100%;aspect-ratio:16/9;border-radius:12px;overflow:hidden;"></div>';
             initArtPlayer();
           }
         } else {
@@ -2843,11 +2846,11 @@ async function openDetail(source, type, id, slug) {
 
           const resolvedId = targetTmdbId || id;
           const servers = getEmbedServers(isTv ? 'tv' : 'movie', resolvedId, (savedProgress?.se || 1), (savedProgress?.ep || 1));
-          let targetServer = servers[0];
-          if (serverKey === 'yapgrid') targetServer = servers[0];
-          else if (serverKey === 'vidcore') targetServer = servers[1] || servers[0];
-          else if (serverKey === 'multiembed') targetServer = servers[2] || servers[0];
-          else if (serverKey === '2embed') targetServer = servers[3] || servers[0];
+          let targetServer = servers[1];
+          if (serverKey === 'yapgrid') targetServer = servers[1];
+          else if (serverKey === 'vidcore') targetServer = servers[2] || servers[1];
+          else if (serverKey === '2embed') targetServer = servers[3] || servers[1];
+          else if (serverKey === 'vidsrc') targetServer = servers[4] || servers[1];
 
           destroyPlayers();
           initEmbedPlayer(targetServer.url, servers);
