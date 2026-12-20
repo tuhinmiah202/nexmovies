@@ -815,8 +815,6 @@ async function loadPage() {
     return;
   }
 
-  showLoading();
-  contentArea.innerHTML = '';
   if (currentSection) {
     await loadSectionPage(currentSection);
   } else if (currentPage === 'home') {
