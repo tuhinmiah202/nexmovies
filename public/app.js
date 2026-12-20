@@ -2189,17 +2189,19 @@ function getEmbedServers(type, id, se, ep) {
 
   if (type === 'tv') {
     return [
-      { name: 'Server 1 (YapGrid)', url: `https://yapgrid.com/embed/tv/${id}/${s}/${e}${audioParams}` },
-      { name: 'Server 2 (VidCore)', url: `https://vidcore.org/embed/tv/${id}/${s}/${e}${audioParams}` },
-      { name: 'Server 3 (2Embed)', url: `https://www.2embed.cc/embedtv/${id}&s=${s}&e=${e}&audio_lang=${langCode}` },
-      { name: 'Server 4 (VidSrc)', url: `https://vidsrc.cc/v2/embed/tv/${id}/${s}/${e}` },
+      { name: 'Server 1 (MultiEmbed)', url: `https://multiembed.mov/?video_id=${id}&tmdb=1&s=${s}&e=${e}&audio_lang=${langCode}&dub=${langCode}&ds_lang=${langCode}` },
+      { name: 'Server 2 (YapGrid)', url: `https://yapgrid.com/embed/tv/${id}/${s}/${e}${audioParams}` },
+      { name: 'Server 3 (VidCore)', url: `https://vidcore.org/embed/tv/${id}/${s}/${e}${audioParams}` },
+      { name: 'Server 4 (2Embed)', url: `https://www.2embed.cc/embedtv/${id}&s=${s}&e=${e}&audio_lang=${langCode}` },
+      { name: 'Server 5 (VidSrc)', url: `https://vidsrc.cc/v2/embed/tv/${id}/${s}/${e}` },
     ];
   }
   return [
-    { name: 'Server 1 (YapGrid)', url: `https://yapgrid.com/embed/movie/${id}${audioParams}` },
-    { name: 'Server 2 (VidCore)', url: `https://vidcore.org/embed/movie/${id}${audioParams}` },
-    { name: 'Server 3 (2Embed)', url: `https://www.2embed.cc/embed/${id}?audio_lang=${langCode}` },
-    { name: 'Server 4 (VidSrc)', url: `https://vidsrc.cc/v2/embed/movie/${id}` },
+    { name: 'Server 1 (MultiEmbed)', url: `https://multiembed.mov/?video_id=${id}&tmdb=1&audio_lang=${langCode}&dub=${langCode}&ds_lang=${langCode}` },
+    { name: 'Server 2 (YapGrid)', url: `https://yapgrid.com/embed/movie/${id}${audioParams}` },
+    { name: 'Server 3 (VidCore)', url: `https://vidcore.org/embed/movie/${id}${audioParams}` },
+    { name: 'Server 4 (2Embed)', url: `https://www.2embed.cc/embed/${id}?audio_lang=${langCode}` },
+    { name: 'Server 5 (VidSrc)', url: `https://vidsrc.cc/v2/embed/movie/${id}` },
   ];
 }
 
@@ -2635,10 +2637,11 @@ async function openDetail(source, type, id, slug) {
           <span class="format-title">Backup Server</span>
         </div>
         <div class="season-tabs server-tabs" id="serverTabs">
-          <button class="season-tab server-tab active" data-server="yapgrid">Server 1 (YapGrid)</button>
-          <button class="season-tab server-tab" data-server="vidcore">Server 2 (VidCore)</button>
-          <button class="season-tab server-tab" data-server="2embed">Server 3 (2Embed)</button>
-          <button class="season-tab server-tab" data-server="vidsrc">Server 4 (VidSrc)</button>
+          <button class="season-tab server-tab active" data-server="multiembed">Server 1 (MultiEmbed)</button>
+          <button class="season-tab server-tab" data-server="yapgrid">Server 2 (YapGrid)</button>
+          <button class="season-tab server-tab" data-server="vidcore">Server 3 (VidCore)</button>
+          <button class="season-tab server-tab" data-server="2embed">Server 4 (2Embed)</button>
+          <button class="season-tab server-tab" data-server="vidsrc">Server 5 (VidSrc)</button>
         </div>` : '';
 
       resourcesHtml = `
@@ -2662,10 +2665,11 @@ async function openDetail(source, type, id, slug) {
           <span class="format-title">Backup Server</span>
         </div>
         <div class="season-tabs server-tabs" id="serverTabs">
-          <button class="season-tab server-tab active" data-server="yapgrid">Server 1 (YapGrid)</button>
-          <button class="season-tab server-tab" data-server="vidcore">Server 2 (VidCore)</button>
-          <button class="season-tab server-tab" data-server="2embed">Server 3 (2Embed)</button>
-          <button class="season-tab server-tab" data-server="vidsrc">Server 4 (VidSrc)</button>
+          <button class="season-tab server-tab active" data-server="multiembed">Server 1 (MultiEmbed)</button>
+          <button class="season-tab server-tab" data-server="yapgrid">Server 2 (YapGrid)</button>
+          <button class="season-tab server-tab" data-server="vidcore">Server 3 (VidCore)</button>
+          <button class="season-tab server-tab" data-server="2embed">Server 4 (2Embed)</button>
+          <button class="season-tab server-tab" data-server="vidsrc">Server 5 (VidSrc)</button>
         </div>` : '';
 
       resourcesHtml = `

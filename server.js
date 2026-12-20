@@ -492,23 +492,41 @@ app.get('/api/search', async (req, res) => {
   let movieboxItems = [];
   let tmdbItems = [];
 
-  // 1. Fetch from Moviebox
+  // 1. Fetch from Moviebox (Parallel search queries for Hindi & CAM variants)
   try {
-    const r = await fetch(`${API_URL}/search?q=${encodeURIComponent(q)}`).then(res => res.json());
-    movieboxItems = (r.items || []).map(it => ({
-      id: String(it.subject_id || ''),
-      title: it.name,
-      poster: it.poster_url,
-      slug: it.slug,
-      badge: extractBadge(it.name, it.badge),
-      year: it.year || '',
-      rating: it.rating || '',
-      source: 'nexmovies',
-      type: it.subject_type === 2 ? 'tv' : 'movie'
-    }));
+    const searchQueries = [q, `${q} Hindi`, `${q} CAM`].filter(Boolean);
+    const responses = await Promise.all(
+      searchQueries.map(queryStr =>
+        fetch(`${API_URL}/search?q=${encodeURIComponent(queryStr)}`)
+          .then(r => r.json())
+          .catch(() => ({ items: [] }))
+      )
+    );
+
+    const rawMbItems = [];
+    responses.forEach(r => { if (Array.isArray(r?.items)) rawMbItems.push(...r.items); });
+
+    const seenMbIds = new Set();
+    for (const it of rawMbItems) {
+      const sId = String(it.subject_id || '');
+      if (sId && sId !== '0' && !seenMbIds.has(sId)) {
+        seenMbIds.add(sId);
+        movieboxItems.push({
+          id: sId,
+          title: it.name,
+          poster: it.poster_url,
+          slug: it.slug,
+          badge: extractBadge(it.name, it.badge),
+          year: it.year || '',
+          rating: it.rating || '',
+          source: 'nexmovies',
+          type: it.subject_type === 2 ? 'tv' : 'movie'
+        });
+      }
+    }
   } catch (e) {}
 
-  // 2. Fetch from TMDB for global movies/shows not on Moviebox
+  // 2. Fetch from TMDB for global movies/shows not on Moviebox (e.g. VisionQuest, House of the Dragon, etc.)
   try {
     const tmdbRes = await fetch(`https://api.themoviedb.org/3/search/multi?api_key=2dca580c2a14b55200e784d157207b4d&query=${encodeURIComponent(q)}`).then(res => res.json());
     tmdbItems = (tmdbRes.results || []).filter(it => (it.media_type === 'movie' || it.media_type === 'tv') && it.poster_path).map(it => ({
