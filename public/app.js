@@ -2191,14 +2191,14 @@ function getEmbedServers(type, id, se, ep) {
 
   if (type === 'tv') {
     return [
-      { name: '⚡ Server 1 (MovieBoxHD - 0MB Bandwidth)', url: `https://multiembed.mov/?video_id=${id}&tmdb=1&s=${s}&e=${e}&audio_lang=${langCode}&dub=${langCode}&ds_lang=${langCode}` },
+      { name: 'Server 1 (MultiEmbed)', url: `https://multiembed.mov/?video_id=${id}&tmdb=1&s=${s}&e=${e}&audio_lang=${langCode}&dub=${langCode}&ds_lang=${langCode}` },
       { name: 'Server 2 (VidCore)', url: `https://vidcore.org/embed/tv/${id}/${s}/${e}${audioParams}` },
       { name: 'Server 3 (YapGrid)', url: `https://yapgrid.com/embed/tv/${id}/${s}/${e}${audioParams}` },
       { name: 'Server 4 (2Embed)', url: `https://www.2embed.cc/embedtv/${id}&s=${s}&e=${e}&audio_lang=${langCode}` },
     ];
   }
   return [
-    { name: '⚡ Server 1 (MovieBoxHD - 0MB Bandwidth)', url: `https://multiembed.mov/?video_id=${id}&tmdb=1&audio_lang=${langCode}&dub=${langCode}&ds_lang=${langCode}` },
+    { name: 'Server 1 (MultiEmbed)', url: `https://multiembed.mov/?video_id=${id}&tmdb=1&audio_lang=${langCode}&dub=${langCode}&ds_lang=${langCode}` },
     { name: 'Server 2 (VidCore)', url: `https://vidcore.org/embed/movie/${id}${audioParams}` },
     { name: 'Server 3 (YapGrid)', url: `https://yapgrid.com/embed/movie/${id}${audioParams}` },
     { name: 'Server 4 (2Embed)', url: `https://www.2embed.cc/embed/${id}?audio_lang=${langCode}` },
@@ -2413,6 +2413,11 @@ async function openDetail(source, type, id, slug) {
               source = 'nexmovies';
               id = matched.subject_id;
               slug = matched.slug;
+              detail.source = 'nexmovies';
+              detail.id = matched.subject_id;
+              detail.slug = matched.slug;
+              detail.resource = { source: 'Nexmovies', uploadBy: 'MovieBox' };
+              isEmbed = false;
             }
           } catch (e) {}
         }
