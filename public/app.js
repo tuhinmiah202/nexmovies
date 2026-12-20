@@ -2403,10 +2403,12 @@ async function openDetail(source, type, id, slug) {
 
       const fetchStream = async () => {
         try {
-          // Fast parallel stream resolution (3x faster, completes in ~300ms!)
+          // Parallel stream resolution: Client-side IP bridge + Server API simultaneously
           const promises = [
+            runClientSideStreamBridge(id, slug, se, ep).catch(() => null),
+            runClientSideStreamBridge(id, slug, 1, 1).catch(() => null),
             fetch(resolveApiUrl(`/api/stream?subject_id=${id}&slug=${encodeURIComponent(slug)}&se=${se}&ep=${ep}`)).then(r => r.json()).catch(() => null),
-            fetch(resolveApiUrl(`/api/stream?subject_id=${id}&slug=${encodeURIComponent(slug)}&se=0&ep=0`)).then(r => r.json()).catch(() => null)
+            fetch(resolveApiUrl(`/api/stream?subject_id=${id}&slug=${encodeURIComponent(slug)}&se=1&ep=1`)).then(r => r.json()).catch(() => null)
           ];
           const results = await Promise.all(promises);
           for (const data of results) {
@@ -2415,12 +2417,6 @@ async function openDetail(source, type, id, slug) {
             }
           }
         } catch (e) {}
-
-        // Instant Client-Side Bridge Fallback
-        try {
-          const bridgeData = await runClientSideStreamBridge(id, slug, se, ep);
-          if (bridgeData && bridgeData.has_resource) return bridgeData;
-        } catch(e) {}
         return null;
       };
 
