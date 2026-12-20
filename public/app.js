@@ -2978,25 +2978,14 @@ function initArtPlayer() {
   const art = new Artplayer(artOptions);
   window.__artPlayer = art;
 
-  // Instant 1-Second Smooth Pre-Buffer Playback Listener
+  // Smooth Pre-Buffer Playback Listener
   art.on('ready', () => {
     const v = art.video;
-    if (v) {
-      const doPlay = () => {
-        try {
-          if (window.__pendingSeek && window.__pendingSeek > 5) {
-            v.currentTime = window.__pendingSeek;
-            window.__pendingSeek = 0;
-          }
-          art.play().catch(() => {});
-        } catch(e) {}
-      };
-      if (v.readyState >= 3) {
-        doPlay();
-      } else {
-        v.addEventListener('canplay', doPlay, { once: true });
-        setTimeout(doPlay, 600);
-      }
+    if (v && window.__pendingSeek && window.__pendingSeek > 5) {
+      try {
+        v.currentTime = window.__pendingSeek;
+        window.__pendingSeek = 0;
+      } catch (e) {}
     }
   });
 

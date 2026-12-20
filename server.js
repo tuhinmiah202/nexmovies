@@ -168,6 +168,11 @@ app.get('/api/proxy', async (req, res) => {
 
     if (!response.ok && response.status !== 206) {
       console.error(`CDN Proxy status error: ${response.status} for ${url}`);
+      if (!isDownload) {
+        // Automatically redirect client to direct CDN URL on datacenter IP block (427/429/403)
+        res.setHeader('Access-Control-Allow-Origin', '*');
+        return res.redirect(302, url);
+      }
       return res.status(response.status).send('CDN response error');
     }
 
