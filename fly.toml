@@ -1,6 +1,6 @@
 # Fly.io deployment configuration for Nexmovies
 app = "nexmovies"
-primary_region = "sin"
+primary_region = "iad"
 
 [build]
 
