@@ -62,6 +62,28 @@ function rewriteM3u8Playlist(m3u8Text, originalUrl, host) {
   return rewrittenLines.join('\n');
 }
 
+function extractBadge(title, rawBadge) {
+  if (rawBadge && rawBadge.trim().length > 0) return rawBadge.trim();
+  if (!title) return '';
+  const badges = [];
+  if (/hindi/i.test(title)) badges.push('Hindi');
+  if (/cam/i.test(title)) badges.push('CAM');
+  if (/dub/i.test(title) && !badges.includes('Hindi')) badges.push('Dubbed');
+  return badges.join(' ');
+}
+
+function cleanSuggestionWord(rawWord) {
+  if (!rawWord) return '';
+  return rawWord
+    .replace(/\[[^\]]*\]/g, '')
+    .replace(/\([^\)]*\)/g, '')
+    .replace(/\b(19|20)\d{2}\b/g, '')
+    .replace(/\b(in hindi|hindi dub|full movie|full episode|hindi|cam|hd|dvd|web-dl|dubbed)\b/gi, '')
+    .replace(/[:\-\–\s]+$/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
@@ -82,24 +104,78 @@ export default {
       let targetUrl = '';
 
       if (url.pathname === '/api/search') {
-        const q = url.searchParams.get('q') || '';
+        const q = (url.searchParams.get('q') || '').trim();
         let mbItems = [];
         let tmdbItems = [];
         try {
           const r = await fetch(`https://moviebox-api-steel.vercel.app/search?q=${encodeURIComponent(q)}`).then(res => res.json());
-          mbItems = (r.items || []).map(it => ({ id: it.subject_id, title: it.name, poster: it.poster_url, slug: it.slug, source: 'nexmovies', type: it.subject_type === 2 ? 'tv' : 'movie' }));
+          mbItems = (r.items || []).map(it => ({
+            id: String(it.subject_id || ''),
+            title: it.name,
+            poster: it.poster_url,
+            slug: it.slug,
+            badge: extractBadge(it.name, it.badge),
+            year: it.year || '',
+            rating: it.rating || '',
+            source: 'nexmovies',
+            type: it.subject_type === 2 ? 'tv' : 'movie'
+          }));
         } catch(e) {}
         try {
           const tmdbRes = await fetch(`https://api.themoviedb.org/3/search/multi?api_key=2dca580c2a14b55200e784d157207b4d&query=${encodeURIComponent(q)}`).then(res => res.json());
           tmdbItems = (tmdbRes.results || []).filter(it => (it.media_type === 'movie' || it.media_type === 'tv') && it.poster_path).map(it => ({
-            id: String(it.id), title: it.title || it.name || '', poster: `https://image.tmdb.org/t/p/w500${it.poster_path}`, slug: (it.title || it.name || '').toLowerCase().replace(/[^a-z0-9]+/g, '-'), source: 'tmdb', type: it.media_type
+            id: String(it.id),
+            title: it.title || it.name || '',
+            poster: `https://image.tmdb.org/t/p/w500${it.poster_path}`,
+            slug: (it.title || it.name || '').toLowerCase().replace(/[^a-z0-9]+/g, '-'),
+            source: 'tmdb',
+            type: it.media_type,
+            year: (it.release_date || it.first_air_date || '').substring(0, 4),
+            rating: it.vote_average ? String(it.vote_average.toFixed(1)) : ''
           }));
         } catch(e) {}
-        const seen = new Set();
+
+        const seenIds = new Set();
+        const seenMbTitles = new Set();
         const combined = [];
-        for (const m of mbItems) { const k = m.title.toLowerCase().trim(); if (!seen.has(k)) { seen.add(k); combined.push(m); } }
-        for (const t of tmdbItems) { const k = t.title.toLowerCase().trim(); if (!seen.has(k)) { seen.add(k); combined.push(t); } }
+
+        for (const m of mbItems) {
+          if (m.id && m.id !== '0' && !seenIds.has(m.id)) {
+            seenIds.add(m.id);
+            seenMbTitles.add(m.title.toLowerCase().replace(/[^a-z0-9]+/g, ''));
+            combined.push(m);
+          }
+        }
+        for (const t of tmdbItems) {
+          const cleanKey = t.title.toLowerCase().replace(/[^a-z0-9]+/g, '');
+          if (cleanKey && !seenMbTitles.has(cleanKey) && !seenIds.has(t.id)) {
+            seenIds.add(t.id);
+            combined.push(t);
+          }
+        }
         return new Response(JSON.stringify({ movies: combined }), { headers: { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' } });
+      }
+
+      if (url.pathname === '/api/search/suggest') {
+        const q = (url.searchParams.get('q') || '').trim();
+        if (!q) return new Response(JSON.stringify({ suggestions: [] }), { headers: { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' } });
+
+        let suggestions = [];
+        const seenWords = new Set();
+        try {
+          const r = await fetch(`https://moviebox-api-steel.vercel.app/search/suggest?q=${encodeURIComponent(q)}`).then(res => res.json());
+          (r.suggestions || []).forEach(s => {
+            if (s && s.word && !isAdultContent(s.word)) {
+              const cleanWord = cleanSuggestionWord(s.word);
+              const wKey = cleanWord.toLowerCase();
+              if (cleanWord.length >= 2 && !seenWords.has(wKey)) {
+                seenWords.add(wKey);
+                suggestions.push({ word: cleanWord });
+              }
+            }
+          });
+        } catch(e) {}
+        return new Response(JSON.stringify({ suggestions: suggestions.slice(0, 8) }), { headers: { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' } });
       }
 
       if (url.pathname.startsWith('/api/home/categories')) {

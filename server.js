@@ -463,8 +463,18 @@ function isRelevantSearchMatch(title, slug, query) {
   return false;
 }
 
+function extractBadge(title, rawBadge) {
+  if (rawBadge && rawBadge.trim().length > 0) return rawBadge.trim();
+  if (!title) return '';
+  const badges = [];
+  if (/hindi/i.test(title)) badges.push('Hindi');
+  if (/cam/i.test(title)) badges.push('CAM');
+  if (/dub/i.test(title) && !badges.includes('Hindi')) badges.push('Dubbed');
+  return badges.join(' ');
+}
+
 app.get('/api/search', async (req, res) => {
-  const q = req.query.q || '';
+  const q = (req.query.q || '').trim();
   if (!q) return res.json({ movies: [] });
 
   let movieboxItems = [];
@@ -474,10 +484,13 @@ app.get('/api/search', async (req, res) => {
   try {
     const r = await fetch(`${API_URL}/search?q=${encodeURIComponent(q)}`).then(res => res.json());
     movieboxItems = (r.items || []).map(it => ({
-      id: it.subject_id,
+      id: String(it.subject_id || ''),
       title: it.name,
       poster: it.poster_url,
       slug: it.slug,
+      badge: extractBadge(it.name, it.badge),
+      year: it.year || '',
+      rating: it.rating || '',
       source: 'nexmovies',
       type: it.subject_type === 2 ? 'tv' : 'movie'
     }));
@@ -498,35 +511,27 @@ app.get('/api/search', async (req, res) => {
     }));
   } catch (e) {}
 
-  // Filter out adult items and irrelevant matches that don't match query
-  const cleanMoviebox = movieboxItems.filter(m =>
-    !isAdultContent(m.title) &&
-    !isAdultContent(m.slug) &&
-    isRelevantSearchMatch(m.title, m.slug, q)
-  );
+  // Filter out adult items
+  const cleanMoviebox = movieboxItems.filter(m => !isAdultContent(m.title) && !isAdultContent(m.slug));
+  const cleanTmdb = tmdbItems.filter(t => !isAdultContent(t.title) && !isAdultContent(t.slug));
 
-  const cleanTmdb = tmdbItems.filter(t =>
-    !isAdultContent(t.title) &&
-    !isAdultContent(t.slug) &&
-    isRelevantSearchMatch(t.title, t.slug, q)
-  );
-
-  // Deduplicate Moviebox items by unique ID, and filter out TMDB duplicates if Moviebox already has the title
-  const seenMovieboxTitles = new Set();
   const seenIds = new Set();
+  const seenMovieboxCleanTitles = new Set();
   const combined = [];
 
+  // Moviebox items ALWAYS FIRST
   for (const m of cleanMoviebox) {
-    if (!seenIds.has(m.id)) {
+    if (m.id && m.id !== '0' && !seenIds.has(m.id)) {
       seenIds.add(m.id);
-      seenMovieboxTitles.add(m.title.toLowerCase().replace(/[^a-z0-9]+/g, ''));
+      seenMovieboxCleanTitles.add(m.title.toLowerCase().replace(/[^a-z0-9]+/g, ''));
       combined.push(m);
     }
   }
 
+  // TMDB items appended ONLY if not already represented in Moviebox
   for (const t of cleanTmdb) {
     const cleanKey = t.title.toLowerCase().replace(/[^a-z0-9]+/g, '');
-    if (cleanKey && !seenMovieboxTitles.has(cleanKey) && !seenIds.has(t.id)) {
+    if (cleanKey && !seenMovieboxCleanTitles.has(cleanKey) && !seenIds.has(t.id)) {
       seenIds.add(t.id);
       combined.push(t);
     }
@@ -534,6 +539,18 @@ app.get('/api/search', async (req, res) => {
 
   res.json({ movies: combined });
 });
+
+function cleanSuggestionWord(rawWord) {
+  if (!rawWord) return '';
+  return rawWord
+    .replace(/\[[^\]]*\]/g, '') // remove [Hindi], [CAM], [Full movie], etc.
+    .replace(/\([^\)]*\)/g, '') // remove (2026), (Hindi), etc.
+    .replace(/\b(19|20)\d{2}\b/g, '') // remove year numbers like 2026, 2025
+    .replace(/\b(in hindi|hindi dub|full movie|full episode|hindi|cam|hd|dvd|web-dl|dubbed)\b/gi, '') // remove extra tags
+    .replace(/[:\-\–\s]+$/g, '') // trim trailing punctuation/dashes
+    .replace(/\s+/g, ' ')
+    .trim();
+}
 
 app.get('/api/search/suggest', async (req, res) => {
   const q = (req.query.q || '').trim();
@@ -546,11 +563,12 @@ app.get('/api/search/suggest', async (req, res) => {
   try {
     const r = await fetch(`${API_URL}/search/suggest?q=${encodeURIComponent(q)}`).then(res => res.json());
     (r.suggestions || []).forEach(s => {
-      if (s && s.word && !isAdultContent(s.word) && isRelevantSearchMatch(s.word, s.word, q)) {
-        const wKey = s.word.toLowerCase().trim();
-        if (!seenWords.has(wKey)) {
+      if (s && s.word && !isAdultContent(s.word)) {
+        const cleanWord = cleanSuggestionWord(s.word);
+        const wKey = cleanWord.toLowerCase();
+        if (cleanWord.length >= 2 && !seenWords.has(wKey)) {
           seenWords.add(wKey);
-          suggestions.push({ word: s.word });
+          suggestions.push({ word: cleanWord });
         }
       }
     });
@@ -562,11 +580,12 @@ app.get('/api/search/suggest', async (req, res) => {
       const tmdbRes = await fetch(`https://api.themoviedb.org/3/search/multi?api_key=2dca580c2a14b55200e784d157207b4d&query=${encodeURIComponent(q)}`).then(res => res.json());
       (tmdbRes.results || []).forEach(it => {
         const title = it.title || it.name;
-        if (title && !isAdultContent(title) && isRelevantSearchMatch(title, title, q)) {
-          const wKey = title.toLowerCase().trim();
-          if (!seenWords.has(wKey)) {
+        if (title && !isAdultContent(title)) {
+          const cleanWord = cleanSuggestionWord(title);
+          const wKey = cleanWord.toLowerCase();
+          if (cleanWord.length >= 2 && !seenWords.has(wKey)) {
             seenWords.add(wKey);
-            suggestions.push({ word: title });
+            suggestions.push({ word: cleanWord });
           }
         }
       });
