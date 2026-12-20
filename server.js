@@ -463,14 +463,26 @@ function isRelevantSearchMatch(title, slug, query) {
   return false;
 }
 
-function extractBadge(title, rawBadge) {
-  if (rawBadge && rawBadge.trim().length > 0) return rawBadge.trim();
-  if (!title) return '';
-  const badges = [];
-  if (/hindi/i.test(title)) badges.push('Hindi');
-  if (/cam/i.test(title)) badges.push('CAM');
-  if (/dub/i.test(title) && !badges.includes('Hindi')) badges.push('Dubbed');
-  return badges.join(' ');
+function calculateSearchRelevance(title, query) {
+  if (!title || !query) return 0;
+  const cleanTitle = title.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  const cleanQuery = query.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+
+  if (cleanTitle === cleanQuery) return 1000;
+  if (cleanTitle.startsWith(cleanQuery)) return 800;
+  if (cleanTitle.includes(cleanQuery)) return 600;
+
+  const queryWords = cleanQuery.split(/\s+/).filter(w => w.length >= 2);
+  let matchCount = 0;
+  for (const w of queryWords) {
+    if (cleanTitle.includes(w)) matchCount++;
+  }
+
+  if (queryWords.length > 0 && matchCount === queryWords.length) {
+    return 400 + matchCount * 10;
+  }
+
+  return matchCount * 10;
 }
 
 app.get('/api/search', async (req, res) => {
@@ -536,6 +548,16 @@ app.get('/api/search', async (req, res) => {
       combined.push(t);
     }
   }
+
+  // Sort combined results by relevance to search query
+  combined.sort((a, b) => {
+    const relA = calculateSearchRelevance(a.title, q);
+    const relB = calculateSearchRelevance(b.title, q);
+    if (relA !== relB) return relB - relA;
+    if (a.source === 'nexmovies' && b.source !== 'nexmovies') return -1;
+    if (b.source === 'nexmovies' && a.source !== 'nexmovies') return 1;
+    return 0;
+  });
 
   res.json({ movies: combined });
 });

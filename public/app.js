@@ -2343,6 +2343,39 @@ async function openDetail(source, type, id, slug) {
           detail.title.split(/\s+/)[0]
         ];
 
+        function findBestMovieboxMatch(items, targetTitle) {
+          if (!items || !items.length || !targetTitle) return null;
+          const targetClean = targetTitle.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+          const targetWords = targetClean.split(/\s+/).filter(w => w.length >= 2);
+
+          let bestItem = null;
+          let bestScore = -1;
+
+          for (const m of items) {
+            if (!m || !m.name) continue;
+            const nameClean = m.name.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+
+            let score = 0;
+            if (nameClean === targetClean) {
+              score = 1000;
+            } else if (nameClean.includes(targetClean)) {
+              score = 800;
+            } else if (targetWords.length > 0 && targetWords.every(w => nameClean.includes(w))) {
+              score = 600;
+            } else if (targetWords.length > 0) {
+              const matchedCount = targetWords.filter(w => nameClean.includes(w)).length;
+              if (matchedCount === targetWords.length) score = 400;
+            }
+
+            if (score > bestScore && score >= 400) {
+              bestScore = score;
+              bestItem = m;
+            }
+          }
+
+          return bestItem;
+        }
+
         let matched = null;
         for (const q of queryVariants) {
           if (!q || q.length < 2) continue;
@@ -2350,17 +2383,7 @@ async function openDetail(source, type, id, slug) {
             const mbSearch = await fetch(`https://moviebox-api-steel.vercel.app/search?q=${encodeURIComponent(q)}`).then(r => r.json());
             const mbItems = mbSearch.items || [];
             if (mbItems.length > 0) {
-              const cleanTarget = q.toLowerCase().replace(/[^a-z0-9]+/g, '');
-              matched = mbItems.find(m => {
-                const cleanName = (m.name || '').toLowerCase().replace(/[^a-z0-9]+/g, '');
-                return cleanName.includes(cleanTarget) || cleanTarget.includes(cleanName);
-              });
-              if (!matched) {
-                const mainWord = q.toLowerCase().split(/\s+/)[0];
-                if (mainWord && mainWord.length >= 3) {
-                  matched = mbItems.find(m => (m.name || '').toLowerCase().includes(mainWord));
-                }
-              }
+              matched = findBestMovieboxMatch(mbItems, detail.title || q);
               if (matched) break;
             }
           } catch(e) {}

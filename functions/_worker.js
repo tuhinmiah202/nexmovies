@@ -84,6 +84,28 @@ function cleanSuggestionWord(rawWord) {
     .trim();
 }
 
+function calculateSearchRelevance(title, query) {
+  if (!title || !query) return 0;
+  const cleanTitle = title.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  const cleanQuery = query.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+
+  if (cleanTitle === cleanQuery) return 1000;
+  if (cleanTitle.startsWith(cleanQuery)) return 800;
+  if (cleanTitle.includes(cleanQuery)) return 600;
+
+  const queryWords = cleanQuery.split(/\s+/).filter(w => w.length >= 2);
+  let matchCount = 0;
+  for (const w of queryWords) {
+    if (cleanTitle.includes(w)) matchCount++;
+  }
+
+  if (queryWords.length > 0 && matchCount === queryWords.length) {
+    return 400 + matchCount * 10;
+  }
+
+  return matchCount * 10;
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
@@ -153,6 +175,16 @@ export default {
             combined.push(t);
           }
         }
+        // Sort combined results by relevance to search query
+        combined.sort((a, b) => {
+          const relA = calculateSearchRelevance(a.title, q);
+          const relB = calculateSearchRelevance(b.title, q);
+          if (relA !== relB) return relB - relA;
+          if (a.source === 'nexmovies' && b.source !== 'nexmovies') return -1;
+          if (b.source === 'nexmovies' && a.source !== 'nexmovies') return 1;
+          return 0;
+        });
+
         return new Response(JSON.stringify({ movies: combined }), { headers: { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' } });
       }
 
