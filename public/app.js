@@ -3077,84 +3077,8 @@ function initArtPlayer() {
     });
   }
 
-  let streamErrorRetryCount = 0;
-  async function refreshExpiredStreamAndResume() {
-    if (!currentDetail || window.__isStreamRefreshing) return;
-
-    if (streamErrorRetryCount >= 5) {
-      console.warn('Max stream reconnect attempts reached.');
-      if (art && art.notice) art.notice.show = '⚠️ Video connection failed. Please refresh the page.';
-      return;
-    }
-
-    window.__isStreamRefreshing = true;
-    streamErrorRetryCount++;
-
-    const currentPos = (art && art.currentTime) ? art.currentTime : 0;
-    const currentUrl = (art && art.url) ? art.url : '';
-
-    // Step 1: If current URL is a proxied URL (/api/proxy?url=...), try unproxied direct CDN URL first
-    if (currentUrl && currentUrl.includes('/api/proxy') && currentUrl.includes('url=')) {
-      try {
-        const directTargetUrl = decodeURIComponent(currentUrl.split('url=')[1].split('&')[0]);
-        if (directTargetUrl && directTargetUrl.startsWith('http')) {
-          if (art && art.notice) art.notice.show = '🔄 Connecting directly to Moviebox CDN...';
-          if (currentPos > 5) window.__pendingSeek = currentPos;
-          if (art && typeof art.switchUrl === 'function') {
-            await art.switchUrl(directTargetUrl);
-            setTimeout(() => { window.__isStreamRefreshing = false; }, 2000);
-            return;
-          }
-        }
-      } catch (e) {}
-    }
-
-    // Step 2: Renew stream signature directly from API
-    try {
-      if (art && art.notice) art.notice.show = `🔄 Renewing stream signature (${streamErrorRetryCount}/5)...`;
-      const isMovie = currentDetail.type === 'movie';
-      const se = isMovie ? 0 : (window.__currentStream?.se || 1);
-      const ep = isMovie ? 0 : (window.__currentStream?.ep || 1);
-      let res = await fetch(resolveApiUrl(`/api/stream?subject_id=${currentDetail.id}&slug=${encodeURIComponent(currentDetail.slug)}&se=${se}&ep=${ep}`));
-      let data = await res.json();
-      if ((!data || !data.has_resource) && isMovie) {
-        res = await fetch(resolveApiUrl(`/api/stream?subject_id=${currentDetail.id}&slug=${encodeURIComponent(currentDetail.slug)}&se=1&ep=1`));
-        data = await res.json();
-      }
-      if (data && data.has_resource) {
-        const mp4s = (data.sources || []).filter(s => s.url);
-        const dashes = (data.dash || []).filter(d => d.url);
-        const hlss = (data.hls || []).filter(h => h.url);
-        let newUrl = mp4s.length ? mp4s[0].url : (dashes.length ? dashes[0].url : (hlss.length ? hlss[0].url : null));
-        if (newUrl) {
-          if (currentPos > 5) window.__pendingSeek = currentPos;
-          if (art && typeof art.switchUrl === 'function') {
-            await art.switchUrl(newUrl);
-            return;
-          }
-        }
-      }
-    } catch (e) {
-      console.error('Refresh stream failed:', e);
-    } finally {
-      setTimeout(() => {
-        window.__isStreamRefreshing = false;
-      }, 3000);
-    }
-  }
-
-  art.on('video:playing', () => {
-    streamErrorRetryCount = 0;
-  });
-
   art.on('error', (error) => {
     console.error('ArtPlayer error:', error);
-    // Ignore transient 0s initialization error on Fly.io if player connects within 600ms
-    setTimeout(() => {
-      if (art && art.video && (art.video.paused || art.video.readyState < 2)) {
-        refreshExpiredStreamAndResume();
-      }
-    }, 600);
   });
 
   function applyPendingSeek() {
