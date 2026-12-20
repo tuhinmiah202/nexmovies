@@ -2187,22 +2187,21 @@ function getEmbedServers(type, id, se, ep) {
   else if (savedLang.includes('tamil') || savedLang.includes('ta')) langCode = 'ta';
   else if (savedLang.includes('telugu') || savedLang.includes('te')) langCode = 'te';
 
-  // Comprehensive audio language query parameters for YapGrid, VidCore, MultiEmbed, 2Embed
   const audioParams = `?audio_lang=${langCode}&audio=${langCode}&audio_track=${langCode}&audio_name=hindi&dub=${langCode}&ds_lang=${langCode}&language=hindi&preferred_lang=hindi&default_audio=hindi&ds=${langCode}`;
 
   if (type === 'tv') {
     return [
-      { name: 'Server 1', url: `https://yapgrid.com/embed/tv/${id}/${s}/${e}${audioParams}` },
-      { name: 'Server 2', url: `https://vidcore.org/embed/tv/${id}/${s}/${e}${audioParams}` },
-      { name: 'Server 3', url: `https://multiembed.mov/?video_id=${id}&tmdb=1&s=${s}&e=${e}&audio_lang=${langCode}&dub=${langCode}&ds_lang=${langCode}` },
-      { name: 'Server 4', url: `https://www.2embed.cc/embedtv/${id}&s=${s}&e=${e}&audio_lang=${langCode}` },
+      { name: '⚡ Server 1 (MovieBoxHD - 0MB Bandwidth)', url: `https://multiembed.mov/?video_id=${id}&tmdb=1&s=${s}&e=${e}&audio_lang=${langCode}&dub=${langCode}&ds_lang=${langCode}` },
+      { name: 'Server 2 (VidCore)', url: `https://vidcore.org/embed/tv/${id}/${s}/${e}${audioParams}` },
+      { name: 'Server 3 (YapGrid)', url: `https://yapgrid.com/embed/tv/${id}/${s}/${e}${audioParams}` },
+      { name: 'Server 4 (2Embed)', url: `https://www.2embed.cc/embedtv/${id}&s=${s}&e=${e}&audio_lang=${langCode}` },
     ];
   }
   return [
-    { name: 'Server 1', url: `https://yapgrid.com/embed/movie/${id}${audioParams}` },
-    { name: 'Server 2', url: `https://vidcore.org/embed/movie/${id}${audioParams}` },
-    { name: 'Server 3', url: `https://multiembed.mov/?video_id=${id}&tmdb=1&audio_lang=${langCode}&dub=${langCode}&ds_lang=${langCode}` },
-    { name: 'Server 4', url: `https://www.2embed.cc/embed/${id}?audio_lang=${langCode}` },
+    { name: '⚡ Server 1 (MovieBoxHD - 0MB Bandwidth)', url: `https://multiembed.mov/?video_id=${id}&tmdb=1&audio_lang=${langCode}&dub=${langCode}&ds_lang=${langCode}` },
+    { name: 'Server 2 (VidCore)', url: `https://vidcore.org/embed/movie/${id}${audioParams}` },
+    { name: 'Server 3 (YapGrid)', url: `https://yapgrid.com/embed/movie/${id}${audioParams}` },
+    { name: 'Server 4 (2Embed)', url: `https://www.2embed.cc/embed/${id}?audio_lang=${langCode}` },
   ];
 }
 
