@@ -1,5 +1,8 @@
 # Fly.io deployment configuration for Nexmovies
 app = "nexmovies"
+primary_region = "sin"
+
+[build]
 
 [http_service]
   internal_port = 8080
@@ -9,5 +12,6 @@ app = "nexmovies"
   min_machines_running = 1
 
 [[vm]]
-  size = "shared-cpu-1x"
-  memory = "512mb"
+  cpu_kind = "shared"
+  cpus = 1
+  memory_mb = 512
