@@ -1048,13 +1048,14 @@ function renderHomeContent(sections, heroSlides) {
 async function loadHomePage() {
   let hasRenderedCache = false;
 
-  // 1. Instant Cache Load: Render cached home page in 0.01s (no blank screen, no No Content Found)
+  // 1. Instant Cache Load: Render cached home page in 0.01s (no blank screen)
   try {
     const rawCache = localStorage.getItem('nex_cached_home_data');
     if (rawCache) {
       const parsed = JSON.parse(rawCache);
       if (parsed && Array.isArray(parsed.sections) && parsed.sections.length > 0) {
         contentArea.innerHTML = renderHomeContent(parsed.sections, parsed.heroSlides || []);
+        window.__cachedHomeDom = contentArea.innerHTML;
         attachCardListeners();
         bindRowArrows();
         bindSectionLinks();
@@ -1069,31 +1070,24 @@ async function loadHomePage() {
     contentArea.innerHTML = `<div class="hero-banner skeleton-hero" style="height:400px;margin-bottom:32px;border-radius:12px;background:linear-gradient(90deg,#0d0d0d,#111)"></div><div id="skeletonRows"></div>`;
   }
 
-  // 2. Parallel Network Fetch for Home Sections & Recent Movies
+  // 2. Fast Network Fetch
   let data = null;
   let rec = null;
 
-  for (let attempt = 1; attempt <= 3; attempt++) {
-    try {
-      const results = await Promise.all([
-        apiFetch('/api/home'),
-        apiFetch('/api/recent-movies')
-      ]);
-      data = results[0];
-      rec = results[1];
-      if (data && Array.isArray(data.sections) && data.sections.length > 0) {
-        break; // Successfully got home sections
-      }
-    } catch (e) {}
-    await new Promise(r => setTimeout(r, 500)); // Cold start delay
-  }
+  try {
+    const results = await Promise.all([
+      apiFetch('/api/home'),
+      apiFetch('/api/recent-movies')
+    ]);
+    data = results[0];
+    rec = results[1];
+  } catch (e) {}
 
-  const sections = (data && data.sections) ? data.sections : [];
+  const sections = (data && data.sections && data.sections.length > 0) ? data.sections : [];
 
   if (!sections.length) {
     if (!hasRenderedCache) {
-      contentArea.innerHTML = '<div class="no-results"><p>Loading content, please wait...</p></div>';
-      setTimeout(() => loadHomePage(), 1500); // Retry load
+      contentArea.innerHTML = '<div class="no-results"><p>Unable to load home page. <button class="back-btn" style="margin-left:12px;" onclick="loadHomePage()">Retry</button></p></div>';
     }
     return;
   }
@@ -1108,6 +1102,11 @@ async function loadHomePage() {
   contentArea.innerHTML = renderHomeContent(sections, heroSlides);
   window.__cachedHomeDom = contentArea.innerHTML;
   attachCardListeners();
+  bindRowArrows();
+  bindSectionLinks();
+  initHeroBanner();
+  initMostTrending();
+}
   bindRowArrows();
   bindSectionLinks();
   initHeroBanner();
