@@ -176,46 +176,6 @@ app.get('/api/proxy', async (req, res) => {
   return res.redirect(302, url);
 });
 
-    if (response.headers.get('content-length')) res.setHeader('Content-Length', response.headers.get('content-length'));
-    if (response.headers.get('content-range')) res.setHeader('Content-Range', response.headers.get('content-range'));
-
-    if (isDownload) {
-      const rawName = (filename || title || 'video').toString();
-      const safeAsciiName = rawName.replace(/["\r\n\t]/g, '').replace(/[^\x20-\x7E]/g, '').trim() || 'video';
-      const asciiNameWithExt = safeAsciiName.toLowerCase().endsWith('.mp4') ? safeAsciiName : `${safeAsciiName}.mp4`;
-      const encodedUtf8Name = encodeURIComponent(rawName.toLowerCase().endsWith('.mp4') ? rawName : `${rawName}.mp4`);
-
-      res.setHeader('Content-Type', 'application/octet-stream');
-      res.setHeader('Content-Disposition', `attachment; filename="${asciiNameWithExt}"; filename*=UTF-8''${encodedUtf8Name}`);
-      res.status(response.status === 206 ? 206 : 200);
-    } else {
-      if (contentType) res.setHeader('Content-Type', contentType);
-      res.setHeader('Content-Disposition', 'inline');
-      res.status(response.status === 206 ? 206 : 200);
-    }
-
-    const cleanup = () => {
-      try {
-        if (response.body && typeof response.body.destroy === 'function') {
-          response.body.destroy();
-        }
-      } catch (e) {}
-    };
-
-    res.on('close', cleanup);
-    res.on('finish', cleanup);
-    res.on('error', cleanup);
-    if (response.body && typeof response.body.on === 'function') {
-      response.body.on('error', cleanup);
-    }
-
-    response.body.pipe(res);
-  } catch (e) {
-    console.error('Proxy error:', e);
-    if (!res.headersSent) res.status(500).send('Proxy failed');
-  }
-});
-
 app.get('/api/ping', (req, res) => res.send('pong'));
 
 app.get('/api/dash-manifest', async (req, res) => {
