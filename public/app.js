@@ -82,6 +82,12 @@ function get720pOr480pQuality(qualities) {
 
 function getProxyUrl(url) {
   if (!url) return '';
+  // Direct CDN MP4 URLs with signed signature parameters play directly in user's browser
+  if (url.startsWith('http://') || url.startsWith('https://')) {
+    if ((url.includes('.mp4') && url.includes('sign=')) || url.includes('hakunaymatata') || url.includes('aoneroom')) {
+      return url;
+    }
+  }
   if (url.includes('/api/proxy?url=')) return url;
   return resolveApiUrl(`/api/proxy?url=${encodeURIComponent(url)}`);
 }
@@ -1106,6 +1112,7 @@ async function loadHomePage() {
   } catch (e) {}
 
   contentArea.innerHTML = renderHomeContent(sections, heroSlides);
+  window.__cachedHomeDom = contentArea.innerHTML;
   attachCardListeners();
   bindRowArrows();
   bindSectionLinks();
