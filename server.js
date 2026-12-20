@@ -153,9 +153,8 @@ app.get('/api/proxy', async (req, res) => {
 
     if (response.status === 429 || response.status === 403) {
       const retryHeaders = {
-        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+        'User-Agent': 'OkHttp/4.12.0',
         'Accept': '*/*',
-        'Origin': 'https://moviebox.ph',
         'Referer': 'https://moviebox.ph/'
       };
       if (req.headers.range) retryHeaders['Range'] = req.headers.range;
@@ -168,11 +167,6 @@ app.get('/api/proxy', async (req, res) => {
 
     if (!response.ok && response.status !== 206) {
       console.error(`CDN Proxy status error: ${response.status} for ${url}`);
-      if (!isDownload) {
-        // Automatically redirect client to direct CDN URL on datacenter IP block (427/429/403)
-        res.setHeader('Access-Control-Allow-Origin', '*');
-        return res.redirect(302, url);
-      }
       return res.status(response.status).send('CDN response error');
     }
 
