@@ -415,21 +415,6 @@ app.get('/api/stream', async (req, res) => {
       return res.json(data);
     }
   } catch (err) {}
-        data = altData;
-        hasSources = altSources;
-        hasDash = altDash;
-        hasHls = altHls;
-      }
-    }
-
-    if (data && data.has_resource && (hasSources || hasDash || hasHls)) {
-      const host = getHostUrl(req);
-      if (data.sources) data.sources.forEach(src => { if (src.url) src.url = `${host}/api/proxy?url=${encodeURIComponent(src.url)}`; });
-      if (data.dash) data.dash.forEach(d => { if (d.url) d.url = `${host}/api/proxy?url=${encodeURIComponent(d.url)}`; });
-      if (data.hls) data.hls.forEach(h => { if (h.url) h.url = `${host}/api/proxy?url=${encodeURIComponent(h.url)}`; });
-      return res.json(data);
-    }
-  } catch (err) {}
 
   // 2. Direct fallback to netfilm if non-empty streams exist
   try {
@@ -451,8 +436,6 @@ app.get('/api/stream', async (req, res) => {
       return res.json({ subject_id, se: s, ep: e, has_resource: true, sources, dash, hls: play.hls || [] });
     }
   } catch (err) {}
-
-  res.status(404).json({ error: 'Stream not found' });
 
   res.status(404).json({ error: 'Stream not found' });
 });
