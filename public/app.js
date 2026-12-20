@@ -82,14 +82,8 @@ function get720pOr480pQuality(qualities) {
 
 function getProxyUrl(url) {
   if (!url) return '';
-  // Force 100% Direct Moviebox CDN Playback for 0 MB Server Bandwidth
-  if (url.includes('/api/proxy?url=')) {
-    try {
-      const target = decodeURIComponent(url.split('url=')[1].split('&')[0]);
-      if (target && target.startsWith('http')) return target;
-    } catch (e) {}
-  }
-  return url;
+  if (url.includes('/api/proxy?url=')) return url;
+  return resolveApiUrl(`/api/proxy?url=${encodeURIComponent(url)}`);
 }
 
 // --- Hidden Client-Side Bridge ---
@@ -3080,8 +3074,70 @@ function initArtPlayer() {
     });
   }
 
+  let streamErrorRetryCount = 0;
+  async function refreshExpiredStreamAndResume() {
+    if (!currentDetail || window.__isStreamRefreshing) return;
+
+    if (streamErrorRetryCount >= 2) {
+      console.warn('Moviebox CDN stream unavailable, switching to embed server fallback.');
+      if (currentDetail && (currentDetail.id || currentDetail.slug)) {
+        const isMovie = currentDetail.type === 'movie';
+        const se = isMovie ? 0 : (window.__currentStream?.se || 1);
+        const ep = isMovie ? 0 : (window.__currentStream?.ep || 1);
+        const targetId = currentDetail.id || currentDetail.slug;
+        const embedServers = getEmbedServers(isMovie ? 'movie' : 'tv', targetId, se, ep);
+        if (embedServers && embedServers.length > 0) {
+          destroyPlayers();
+          initEmbedPlayer(embedServers[0].url, embedServers);
+          window.__isStreamRefreshing = false;
+          return;
+        }
+      }
+      return;
+    }
+
+    window.__isStreamRefreshing = true;
+    streamErrorRetryCount++;
+
+    const currentPos = (art && art.currentTime) ? art.currentTime : 0;
+
+    try {
+      if (art && art.notice) art.notice.show = `🔄 Renewing stream signature (${streamErrorRetryCount}/2)...`;
+      const isMovie = currentDetail.type === 'movie';
+      const se = isMovie ? 0 : (window.__currentStream?.se || 1);
+      const ep = isMovie ? 0 : (window.__currentStream?.ep || 1);
+      let res = await fetch(resolveApiUrl(`/api/stream?subject_id=${currentDetail.id}&slug=${encodeURIComponent(currentDetail.slug)}&se=${se}&ep=${ep}`));
+      let data = await res.json();
+      if ((!data || !data.has_resource) && isMovie) {
+        res = await fetch(resolveApiUrl(`/api/stream?subject_id=${currentDetail.id}&slug=${encodeURIComponent(currentDetail.slug)}&se=1&ep=1`));
+        data = await res.json();
+      }
+      if (data && data.has_resource) {
+        const mp4s = (data.sources || []).filter(s => s.url);
+        const dashes = (data.dash || []).filter(d => d.url);
+        const hlss = (data.hls || []).filter(h => h.url);
+        let rawUrl = mp4s.length ? mp4s[0].url : (dashes.length ? dashes[0].url : (hlss.length ? hlss[0].url : null));
+        if (rawUrl) {
+          const proxyUrl = getProxyUrl(rawUrl);
+          if (currentPos > 5) window.__pendingSeek = currentPos;
+          if (art && typeof art.switchUrl === 'function') {
+            await art.switchUrl(proxyUrl);
+            return;
+          }
+        }
+      }
+    } catch (e) {
+      console.error('Refresh stream failed:', e);
+    } finally {
+      setTimeout(() => {
+        window.__isStreamRefreshing = false;
+      }, 2000);
+    }
+  }
+
   art.on('error', (error) => {
     console.error('ArtPlayer error:', error);
+    refreshExpiredStreamAndResume();
   });
 
   function applyPendingSeek() {
