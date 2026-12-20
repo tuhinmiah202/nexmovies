@@ -82,14 +82,14 @@ function get720pOr480pQuality(qualities) {
 
 function getProxyUrl(url) {
   if (!url) return '';
-  // Direct CDN MP4 URLs with signed signature parameters play directly in user's browser
-  if (url.startsWith('http://') || url.startsWith('https://')) {
-    if ((url.includes('.mp4') && url.includes('sign=')) || url.includes('hakunaymatata') || url.includes('aoneroom')) {
-      return url;
-    }
+  // Force 100% Direct Moviebox CDN Playback for 0 MB Server Bandwidth
+  if (url.includes('/api/proxy?url=')) {
+    try {
+      const target = decodeURIComponent(url.split('url=')[1].split('&')[0]);
+      if (target && target.startsWith('http')) return target;
+    } catch (e) {}
   }
-  if (url.includes('/api/proxy?url=')) return url;
-  return resolveApiUrl(`/api/proxy?url=${encodeURIComponent(url)}`);
+  return url;
 }
 
 // --- Hidden Client-Side Bridge ---
