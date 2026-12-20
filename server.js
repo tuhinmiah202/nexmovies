@@ -511,22 +511,23 @@ app.get('/api/search', async (req, res) => {
     isRelevantSearchMatch(t.title, t.slug, q)
   );
 
-  // Deduplicate by clean title: Moviebox items ALWAYS take 100% priority over TMDB duplicates!
-  const seenTitles = new Set();
+  // Deduplicate Moviebox items by unique ID, and filter out TMDB duplicates if Moviebox already has the title
+  const seenMovieboxTitles = new Set();
+  const seenIds = new Set();
   const combined = [];
 
   for (const m of cleanMoviebox) {
-    const cleanKey = m.title.toLowerCase().replace(/[^a-z0-9]+/g, '');
-    if (cleanKey && !seenTitles.has(cleanKey)) {
-      seenTitles.add(cleanKey);
+    if (!seenIds.has(m.id)) {
+      seenIds.add(m.id);
+      seenMovieboxTitles.add(m.title.toLowerCase().replace(/[^a-z0-9]+/g, ''));
       combined.push(m);
     }
   }
 
   for (const t of cleanTmdb) {
     const cleanKey = t.title.toLowerCase().replace(/[^a-z0-9]+/g, '');
-    if (cleanKey && !seenTitles.has(cleanKey)) {
-      seenTitles.add(cleanKey);
+    if (cleanKey && !seenMovieboxTitles.has(cleanKey) && !seenIds.has(t.id)) {
+      seenIds.add(t.id);
       combined.push(t);
     }
   }
