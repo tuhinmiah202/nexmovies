@@ -2379,6 +2379,12 @@ async function openDetail(source, type, id, slug) {
               res = await fetch(resolveApiUrl(`/api/stream?subject_id=${matched.subject_id}&slug=${encodeURIComponent(matched.slug || '')}&se=${altS}&ep=${altE}`));
               data = await res.json();
             }
+            if ((!data || !data.has_resource) && matched.subject_id) {
+              try {
+                const bridgeData = await runClientSideStreamBridge(matched.subject_id, matched.slug, se, ep);
+                if (bridgeData && bridgeData.has_resource) data = bridgeData;
+              } catch(e) {}
+            }
             if (data && data.has_resource && (data.sources?.length || data.dash?.length || data.hls?.length)) {
               streamData = data;
               source = 'nexmovies';
