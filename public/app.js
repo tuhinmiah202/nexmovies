@@ -2373,8 +2373,10 @@ async function openDetail(source, type, id, slug) {
           try {
             let res = await fetch(resolveApiUrl(`/api/stream?subject_id=${matched.subject_id}&slug=${encodeURIComponent(matched.slug || '')}&se=${se}&ep=${ep}`));
             let data = await res.json();
-            if ((!data || !data.has_resource) && se !== 0) {
-              res = await fetch(resolveApiUrl(`/api/stream?subject_id=${matched.subject_id}&slug=${encodeURIComponent(matched.slug || '')}&se=0&ep=0`));
+            if (!data || !data.has_resource || (!data.sources?.length && !data.dash?.length && !data.hls?.length)) {
+              const altS = se === 0 ? 1 : 0;
+              const altE = ep === 0 ? 1 : 0;
+              res = await fetch(resolveApiUrl(`/api/stream?subject_id=${matched.subject_id}&slug=${encodeURIComponent(matched.slug || '')}&se=${altS}&ep=${altE}`));
               data = await res.json();
             }
             if (data && data.has_resource && (data.sources?.length || data.dash?.length || data.hls?.length)) {
@@ -2596,8 +2598,20 @@ async function openDetail(source, type, id, slug) {
         episodeGrid += `<button class="ep-btn" data-ep="${i}">${String(i).padStart(2, '0')}</button>`;
       }
 
+      const serverTabsHtml = `
+        <div class="format-section">
+          <span class="format-title">Server</span>
+        </div>
+        <div class="season-tabs server-tabs" id="serverTabs">
+          <button class="season-tab server-tab active" data-server="main">Server 1 (Main API)</button>
+          <button class="season-tab server-tab" data-server="yapgrid">Server 2 (YapGrid)</button>
+          <button class="season-tab server-tab" data-server="vidcore">Server 3 (VidCore)</button>
+          <button class="season-tab server-tab" data-server="multiembed">Server 4 (MultiEmbed)</button>
+        </div>`;
+
       resourcesHtml = `
         <div class="detail-resources">
+          ${serverTabsHtml}
           ${dubSelectorHtml}
           <div class="format-section">
             <span class="format-title">Format</span>
@@ -2611,8 +2625,20 @@ async function openDetail(source, type, id, slug) {
     } else {
       const resource = detail.resource || {};
       const sourceName = resource.source || 'Nexmovies';
+      const serverTabsHtml = `
+        <div class="format-section">
+          <span class="format-title">Server</span>
+        </div>
+        <div class="season-tabs server-tabs" id="serverTabs">
+          <button class="season-tab server-tab active" data-server="main">Server 1 (Main API)</button>
+          <button class="season-tab server-tab" data-server="yapgrid">Server 2 (YapGrid)</button>
+          <button class="season-tab server-tab" data-server="vidcore">Server 3 (VidCore)</button>
+          <button class="season-tab server-tab" data-server="multiembed">Server 4 (MultiEmbed)</button>
+        </div>`;
+
       resourcesHtml = `
         <div class="detail-resources">
+          ${serverTabsHtml}
           ${dubSelectorHtml}
           <div class="format-section">
             <span class="format-title">Format</span>
@@ -2750,6 +2776,31 @@ async function openDetail(source, type, id, slug) {
         stopCurrentTranscode();
         const navType = (currentDetail && currentDetail.type === 'tv') ? 'tv' : 'movie';
         openDetail('nexmovies', navType, dubId, dubSlug);
+      });
+    });
+
+    // Bind server switcher buttons
+    document.querySelectorAll('#serverTabs .server-tab').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('#serverTabs .server-tab').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        const serverKey = btn.dataset.server;
+
+        if (serverKey === 'main') {
+          if (window.__currentStream) {
+            destroyPlayers();
+            initArtPlayer();
+          }
+        } else {
+          const servers = getEmbedServers(type === 'tv' ? 'tv' : 'movie', id || slug, (savedProgress?.se || 1), (savedProgress?.ep || 1));
+          let targetServer = servers[0];
+          if (serverKey === 'yapgrid') targetServer = servers[0];
+          else if (serverKey === 'vidcore') targetServer = servers[1] || servers[0];
+          else if (serverKey === 'multiembed') targetServer = servers[2] || servers[0];
+
+          destroyPlayers();
+          initEmbedPlayer(targetServer.url, servers);
+        }
       });
     });
 

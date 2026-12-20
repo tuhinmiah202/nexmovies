@@ -445,7 +445,9 @@ function isAdultContent(text) {
 
 function isRelevantSearchMatch(title, slug, query) {
   if (!query) return true;
-  const qClean = query.trim().toLowerCase();
+  // Ignore 4-digit year numbers in query for matching title/slug
+  const queryNoYear = query.replace(/\b(19|20)\d{2}\b/g, '').trim();
+  const qClean = (queryNoYear || query).trim().toLowerCase();
   if (qClean.length < 2) return true;
   const titleClean = (title || '').toLowerCase();
   const slugClean = (slug || '').toLowerCase();
@@ -454,7 +456,9 @@ function isRelevantSearchMatch(title, slug, query) {
 
   const words = qClean.split(/\s+/).filter(w => w.length >= 2);
   if (words.length > 0) {
-    return words.every(w => titleClean.includes(w) || slugClean.includes(w));
+    const firstWord = words[0];
+    if (firstWord && (titleClean.includes(firstWord) || slugClean.includes(firstWord))) return true;
+    return words.some(w => titleClean.includes(w) || slugClean.includes(w));
   }
   return false;
 }
@@ -507,22 +511,22 @@ app.get('/api/search', async (req, res) => {
     isRelevantSearchMatch(t.title, t.slug, q)
   );
 
-  // Key by title + year + source to allow both Nexmovies and TMDB global items
-  const seenKeys = new Set();
+  // Deduplicate by clean title: Moviebox items ALWAYS take 100% priority over TMDB duplicates!
+  const seenTitles = new Set();
   const combined = [];
 
   for (const m of cleanMoviebox) {
-    const key = `${m.title.toLowerCase().trim()}|${m.source}`;
-    if (!seenKeys.has(key)) {
-      seenKeys.add(key);
+    const cleanKey = m.title.toLowerCase().replace(/[^a-z0-9]+/g, '');
+    if (cleanKey && !seenTitles.has(cleanKey)) {
+      seenTitles.add(cleanKey);
       combined.push(m);
     }
   }
 
   for (const t of cleanTmdb) {
-    const key = `${t.title.toLowerCase().trim()}|${t.year || ''}`;
-    if (!seenKeys.has(key)) {
-      seenKeys.add(key);
+    const cleanKey = t.title.toLowerCase().replace(/[^a-z0-9]+/g, '');
+    if (cleanKey && !seenTitles.has(cleanKey)) {
+      seenTitles.add(cleanKey);
       combined.push(t);
     }
   }
