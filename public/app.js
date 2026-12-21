@@ -2453,11 +2453,17 @@ async function openDetail(source, type, id, slug) {
         for (const q of queryVariants) {
           if (!q || q.length < 2) continue;
           try {
-            const mbSearch = await fetch(`https://moviebox-api-steel.vercel.app/search?q=${encodeURIComponent(q)}`).then(r => r.json());
-            const mbItems = mbSearch.items || [];
-            if (mbItems.length > 0) {
-              matched = findBestMovieboxMatch(mbItems, detail.title || q);
-              if (matched) break;
+            const [localData, clientData] = await Promise.all([
+              apiFetch(`/api/search?q=${encodeURIComponent(q)}`).catch(() => ({ movies: [] })),
+              runClientSideSearchBridge(q).catch(() => [])
+            ]);
+            const combinedMb = [
+              ...(localData?.movies || []).map(m => ({ subject_id: m.id, name: m.title, slug: m.slug })),
+              ...(clientData || []).map(m => ({ subject_id: m.id, name: m.title, slug: m.slug }))
+            ];
+            if (combinedMb.length > 0) {
+              matched = findBestMovieboxMatch(combinedMb, detail.title || q);
+              if (matched && matched.subject_id) break;
             }
           } catch(e) {}
         }
@@ -2719,7 +2725,6 @@ async function openDetail(source, type, id, slug) {
 
       resourcesHtml = `
         <div class="detail-resources">
-          ${serverTabsHtml}
           ${dubSelectorHtml}
           <div class="format-section">
             <span class="format-title">Format</span>
@@ -2733,17 +2738,18 @@ async function openDetail(source, type, id, slug) {
     } else {
       const resource = detail.resource || {};
       const sourceName = resource.source || 'Nexmovies';
-      const serverTabsHtml = isEmbed ? `
-        <div class="format-section">
-          <span class="format-title">Backup Server</span>
-        </div>
-        <div class="season-tabs server-tabs" id="serverTabs">
-          <button class="season-tab server-tab active" data-server="multiembed">Server 1 (MultiEmbed)</button>
-          <button class="season-tab server-tab" data-server="yapgrid">Server 2 (YapGrid)</button>
-          <button class="season-tab server-tab" data-server="vidcore">Server 3 (VidCore)</button>
-          <button class="season-tab server-tab" data-server="2embed">Server 4 (2Embed)</button>
-          <button class="season-tab server-tab" data-server="vidsrc">Server 5 (VidSrc)</button>
-        </div>` : '';
+
+      resourcesHtml = `
+        <div class="detail-resources">
+          ${dubSelectorHtml}
+          <div class="format-section">
+            <span class="format-title">Format</span>
+            <span class="format-info">${esc(formatLabel)}</span>
+          </div>
+          <div class="resources-title">Resources</div>
+          <div class="resources-source">Source: ${esc(sourceName)} | By ${esc(resource.uploadBy || 'N/A')}</div>
+        </div>`;
+    }
 
       resourcesHtml = `
         <div class="detail-resources">
