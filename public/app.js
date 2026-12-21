@@ -2516,25 +2516,28 @@ async function openDetail(source, type, id, slug) {
       formatLabel = `MP4 (${defaultQuality.label})`;
       resolutions = mp4Qualities.map(q => ({ height: q.height, label: q.label, url: q.url }));
       qualityPlan = mp4Qualities.map(q => ({ ...q }));
+      isEmbed = false;
     } else if (dashEntry) {
       playerSrc = getProxyUrl(dashEntry.url);
       playerType = 'application/dash+xml';
       formatLabel = 'API Stream (DASH)';
       resolutions = dashRes;
       qualityPlan = dashRes.map(r => ({ height: r.height, label: r.label || r.height + 'p', kind: 'dash', url: '' }));
+      isEmbed = false;
     } else if (validHLS.length > 0) {
       playerSrc = getProxyUrl(validHLS[0].url);
       playerType = 'application/x-mpegURL';
       formatLabel = 'HLS Streaming';
+      isEmbed = false;
     } else {
       isEmbed = true;
       formatLabel = 'External Multi-Server';
-      let tmdbId = id;
-      if (detail && detail.title) {
+      let tmdbId = window.__matchedTmdbId || id;
+      if (!tmdbId && detail && detail.title) {
         try {
           const tmdbResult = await fetch(`https://api.themoviedb.org/3/search/multi?api_key=2dca580c2a14b55200e784d157207b4d&query=${encodeURIComponent(detail.title || '')}`).then(r => r.json());
           const matched = (tmdbResult.results || []).find(it => (it.media_type === 'movie' || it.media_type === 'tv'));
-          if (matched) tmdbId = matched.id;
+          if (matched) { tmdbId = matched.id; window.__matchedTmdbId = tmdbId; }
         } catch (e) {}
       }
       const targetId = tmdbId || id;
@@ -2607,6 +2610,23 @@ async function openDetail(source, type, id, slug) {
           <span class="format-title">Audio Track</span>
         </div>
         <div class="season-tabs dub-tabs" id="dubTabs">${btns}</div>`;
+    } else {
+      const activeLang = (localStorage.getItem('preferredAudioLang') || 'hindi').toLowerCase();
+      const languages = [
+        { code: 'hindi', label: 'Hindi' },
+        { code: 'english', label: 'English' },
+        { code: 'bengali', label: 'Bengali' },
+        { code: 'spanish', label: 'Spanish' }
+      ];
+      const langBtns = languages.map(l => {
+        const active = activeLang.includes(l.code);
+        return `<button class="season-tab pref-lang-btn${active ? ' active' : ''}" data-lang="${l.code}">${l.label}</button>`;
+      }).join('');
+      dubSelectorHtml = `
+        <div class="format-section">
+          <span class="format-title">Preferred Audio</span>
+        </div>
+        <div class="season-tabs pref-lang-tabs" id="prefLangTabs">${langBtns}</div>`;
     }
 
     let resourcesHtml = '';
@@ -2820,6 +2840,22 @@ async function openDetail(source, type, id, slug) {
         stopCurrentTranscode();
         const navType = (currentDetail && currentDetail.type === 'tv') ? 'tv' : 'movie';
         openDetail('nexmovies', navType, dubId, dubSlug);
+      });
+    });
+
+    // Bind preferred audio language buttons
+    document.querySelectorAll('#prefLangTabs .pref-lang-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('#prefLangTabs .pref-lang-btn').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        const langCode = btn.dataset.lang;
+        if (langCode) {
+          localStorage.setItem('preferredAudioLang', langCode);
+          const activeServerBtn = document.querySelector('#serverTabs .server-tab.active');
+          if (activeServerBtn && activeServerBtn.dataset.server !== 'main') {
+            activeServerBtn.click();
+          }
+        }
       });
     });
 
