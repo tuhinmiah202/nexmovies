@@ -1918,12 +1918,102 @@ async function loadMoreGenre() {
 
 async function searchClientSideBridge(query) {
   if (!query) return [];
-  try {
-    const res = await apiFetch(`/api/netfilm-search?q=${encodeURIComponent(query)}`);
-    return res?.movies || [];
-  } catch(e) {
-    return [];
+  const raw = query.trim();
+
+  const qClean = raw.replace(/[:\-\–\(\)\[\]]+/g, ' ').replace(/\s+/g, ' ').trim();
+  const coreTitle = raw
+    .replace(/\[[^\]]*\]/g, '')
+    .replace(/\([^\)]*\)/g, '')
+    .replace(/\b(in hindi|hindi dub|full movie|full episode|hindi|cam|hd|dvd|web-dl|dubbed|movie|series)\b/gi, '')
+    .replace(/[:\-\–\s]+/g, ' ')
+    .trim();
+
+  const words = (coreTitle || qClean).split(/\s+/).filter(w => w.length >= 2);
+  const mainWords = words.filter(w => !/movie|series|season|episode|full|hindi|dub|cam/i.test(w));
+
+  const queryVariants = [
+    raw,
+    qClean,
+    coreTitle,
+    mainWords.join(' '),
+    ...mainWords,
+    coreTitle ? `${coreTitle} Hindi` : ''
+  ].filter((v, i, self) => v && v.length >= 2 && self.indexOf(v) === i);
+
+  const endpoints = [
+    'https://netfilm.world/wefeed-h5api-bff/search?q=',
+    'https://netfilm.world/wefeed-h5api-bff/index/search?q=',
+    'https://netfilm.world/wefeed-h5api-bff/subject/search?q='
+  ];
+
+  const fetchPromises = [];
+
+  for (const qStr of queryVariants) {
+    const encQ = encodeURIComponent(qStr);
+    for (const epUrl of endpoints) {
+      fetchPromises.push(
+        fetch(`${epUrl}${encQ}`, {
+          headers: {
+            'Accept': 'application/json, text/plain, */*',
+            'Referer': 'https://moviebox.ph/'
+          }
+        })
+        .then(res => res.json())
+        .catch(() => null)
+      );
+    }
   }
+
+  const results = await Promise.all(fetchPromises);
+  const items = [];
+  const seenIds = new Set();
+
+  for (const json of results) {
+    if (!json) continue;
+    const rawItems = json?.data?.items || json?.data?.list || json?.data || json?.items || [];
+    if (Array.isArray(rawItems)) {
+      for (const it of rawItems) {
+        const sid = String(it.subject_id || it.subjectId || it.id || '');
+        if (!sid || sid === '0' || seenIds.has(sid)) continue;
+
+        let itemTitle = it.name || it.title || '';
+        let badge = it.badge || it.cornerMark || '';
+        const slug = it.slug || it.detailPath || '';
+        const country = it.country || '';
+
+        const isHindi = /hindi/i.test(itemTitle) || /hindi/i.test(slug) || country === 'India' || /hindi/i.test(badge);
+        const isCam = /cam/i.test(itemTitle) || /cam/i.test(slug) || /cam/i.test(badge);
+
+        if (isHindi && !itemTitle.toLowerCase().includes('hindi')) {
+          itemTitle += ' [Hindi]';
+        }
+        if (isCam && !itemTitle.toLowerCase().includes('cam')) {
+          itemTitle += ' [CAM]';
+        }
+
+        if (isHindi && (!badge || !badge.toLowerCase().includes('hindi'))) {
+          badge = badge ? `Hindi ${badge}` : 'Hindi';
+        }
+        if (isCam && (!badge || !badge.toLowerCase().includes('cam'))) {
+          badge = badge ? `${badge} CAM` : 'CAM';
+        }
+
+        seenIds.add(sid);
+        items.push({
+          id: sid,
+          title: itemTitle,
+          poster: it.poster_url || it.poster || it.cover || '',
+          slug: slug,
+          badge: badge.trim(),
+          source: 'nexmovies',
+          type: (it.subject_type === 2 || it.type === 'tv' || it.subjectType === 2) ? 'tv' : 'movie',
+          rating: it.rating ? String(it.rating) : ''
+        });
+      }
+    }
+  }
+
+  return items;
 }
 
 async function searchMovies(query) {
@@ -1937,17 +2027,17 @@ async function searchMovies(query) {
   const seenIds = new Set();
   const combined = [];
 
-  for (const m of serverMovies) {
-    if (m.id && !seenIds.has(m.id)) {
-      seenIds.add(m.id);
-      combined.push(m);
-    }
-  }
-
   for (const b of bridgeItems) {
     if (b.id && !seenIds.has(b.id)) {
       seenIds.add(b.id);
       combined.push(b);
+    }
+  }
+
+  for (const m of serverMovies) {
+    if (m.id && !seenIds.has(m.id)) {
+      seenIds.add(m.id);
+      combined.push(m);
     }
   }
 
