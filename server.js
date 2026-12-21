@@ -439,19 +439,90 @@ app.get('/api/stream', async (req, res) => {
 const ADULT_KEYWORDS_REGEX = /\b(18\+|adult|porn|porno|sex|sexy|xxx|x-rated|nude|nudity|erotic|erotica|hentai|softcore|strip|desire|sensual|hot short|hot tv|hot series|uncensored)\b/i;
 
 function extractBadge(title, badge) {
-  if (badge) return badge;
+  if (badge && badge.trim().length > 0) return badge.trim();
   if (!title) return '';
-  if (/hindi/i.test(title)) return 'Hindi';
-  if (/cam/i.test(title)) return 'CAM';
-  if (/4k/i.test(title)) return '4K';
-  if (/hd/i.test(title)) return 'HD';
-  if (/dub/i.test(title)) return 'Dubbed';
-  return '';
+  const badges = [];
+  if (/hindi/i.test(title)) badges.push('Hindi');
+  if (/cam/i.test(title)) badges.push('CAM');
+  if (/4k/i.test(title)) badges.push('4K');
+  if (/hd/i.test(title)) badges.push('HD');
+  if (/dub/i.test(title) && !badges.includes('Hindi')) badges.push('Dubbed');
+  return badges.join(' ');
 }
 
 function isAdultContent(text) {
   if (!text) return false;
   return ADULT_KEYWORDS_REGEX.test(text);
+}
+
+function getSearchVariants(query) {
+  if (!query) return [];
+  const raw = query.trim();
+  const qClean = raw.replace(/[:\-\–\(\)\[\]]+/g, ' ').replace(/\s+/g, ' ').trim();
+
+  const coreTitle = raw
+    .replace(/\[[^\]]*\]/g, '')
+    .replace(/\([^\)]*\)/g, '')
+    .replace(/\b(in hindi|hindi dub|full movie|full episode|hindi|cam|hd|dvd|web-dl|dubbed|movie|series)\b/gi, '')
+    .replace(/[:\-\–\s]+/g, ' ')
+    .trim();
+
+  const qNoSpace = (coreTitle || qClean).toLowerCase().replace(/[^a-z0-9]+/g, '');
+  const words = (coreTitle || qClean).split(/\s+/).filter(w => w.length >= 2);
+  const mainWords = words.filter(w => !/movie|series|season|episode|full|hindi|dub|cam/i.test(w));
+
+  const searchQueries = [
+    raw,
+    qClean,
+    coreTitle,
+    mainWords.join(' '),
+    ...mainWords,
+    coreTitle ? `${coreTitle} Hindi` : '',
+    qNoSpace
+  ].filter((v, i, self) => v && v.length >= 2 && self.indexOf(v) === i);
+
+  return searchQueries;
+}
+
+function processMovieboxItem(it, seenIds) {
+  if (!it) return null;
+  const sid = String(it.subject_id || it.id || '');
+  if (!sid || sid === '0' || seenIds.has(sid)) return null;
+
+  let itemTitle = it.name || it.title || '';
+  let badge = extractBadge(itemTitle, it.badge);
+  const slug = it.slug || '';
+  const country = it.country || '';
+
+  const isHindi = /hindi/i.test(itemTitle) || /hindi/i.test(slug) || country === 'India' || /hindi/i.test(badge);
+  const isCam = /cam/i.test(itemTitle) || /cam/i.test(slug) || /cam/i.test(badge);
+
+  if (isHindi && !itemTitle.toLowerCase().includes('hindi')) {
+    itemTitle += ' [Hindi]';
+  }
+  if (isCam && !itemTitle.toLowerCase().includes('cam')) {
+    itemTitle += ' [CAM]';
+  }
+
+  if (isHindi && (!badge || !badge.toLowerCase().includes('hindi'))) {
+    badge = badge ? `Hindi ${badge}` : 'Hindi';
+  }
+  if (isCam && (!badge || !badge.toLowerCase().includes('cam'))) {
+    badge = badge ? `${badge} CAM` : 'CAM';
+  }
+
+  seenIds.add(sid);
+  return {
+    id: sid,
+    title: itemTitle,
+    poster: it.poster_url || it.poster || '',
+    slug: slug,
+    badge: badge.trim(),
+    year: it.year || '',
+    rating: it.rating ? String(it.rating) : '',
+    source: 'nexmovies',
+    type: (it.subject_type === 2 || it.type === 'tv') ? 'tv' : 'movie'
+  };
 }
 
 function isRelevantSearchMatch(title, slug, query) {
@@ -470,7 +541,13 @@ function isRelevantSearchMatch(title, slug, query) {
   if (words.length > 0) {
     return words.every(w => titleClean.includes(w) || slugClean.includes(w) || titleNoSpace.includes(w));
   }
-  return false;
+
+  const allWords = qClean.split(/\s+/).filter(w => w.length >= 2);
+  if (allWords.length > 0) {
+    return allWords.some(w => titleClean.includes(w) || slugClean.includes(w) || titleNoSpace.includes(w));
+  }
+
+  return true;
 }
 
 function calculateSearchRelevance(title, query) {
@@ -497,58 +574,58 @@ function calculateSearchRelevance(title, query) {
 
 async function searchMovieboxAPI(query) {
   if (!query) return [];
-  const qClean = query.replace(/[:\-\–\(\)\[\]]+/g, ' ').replace(/\s+/g, ' ').trim();
-  const qNoSpace = query.toLowerCase().replace(/[^a-z0-9]+/g, '');
-  const words = qClean.split(/\s+/).filter(w => w.length >= 3);
-  const mainWords = words.filter(w => !/movie|series|season|episode|full|hindi|dub/i.test(w));
-
-  const searchQueries = [
-    query,
-    qClean,
-    ...mainWords,
-    `${qClean} Hindi`,
-    qNoSpace
-  ].filter((v, i, self) => v && v.length >= 2 && self.indexOf(v) === i);
-
+  const searchQueries = getSearchVariants(query);
   const allItems = [];
   const seenIds = new Set();
 
+  const fetchPromises = [];
+
   for (const qStr of searchQueries) {
-    try {
-      const res = await fetch(`${API_URL}/search?q=${encodeURIComponent(qStr)}`);
-      const r = await res.json();
-      if (Array.isArray(r.items)) {
-        for (const it of r.items) {
-          const sid = String(it.subject_id || '');
-          if (sid && sid !== '0' && !seenIds.has(sid)) {
-            seenIds.add(sid);
-            let itemTitle = it.name || '';
-            let badge = extractBadge(it.name, it.badge);
-            if (it.country === 'India' || (it.slug && (it.slug.includes('-hindi-') || it.slug.includes('-cam-')))) {
-              if (!itemTitle.toLowerCase().includes('hindi')) {
-                itemTitle += ' [Hindi]';
-              }
-              if (!badge) badge = 'Hindi';
-            }
-            allItems.push({
-              id: sid,
-              title: itemTitle,
-              poster: it.poster_url,
-              slug: it.slug,
-              badge: badge,
-              year: it.year || '',
-              rating: it.rating || '',
-              source: 'nexmovies',
-              type: it.subject_type === 2 ? 'tv' : 'movie'
-            });
-          }
+    const encodedQ = encodeURIComponent(qStr);
+
+    fetchPromises.push(
+      fetch(`${API_URL}/search?q=${encodedQ}`)
+        .then(res => res.json())
+        .catch(() => null)
+    );
+
+    fetchPromises.push(
+      fetch(`https://netfilm.world/wefeed-h5api-bff/search?q=${encodedQ}`, {
+        headers: {
+          'Accept': 'application/json, text/plain, */*',
+          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+          'Referer': 'https://moviebox.ph/'
+        }
+      }).then(res => res.json()).catch(() => null)
+    );
+  }
+
+  const results = await Promise.all(fetchPromises);
+
+  for (const r of results) {
+    if (!r) continue;
+    const items = r.items || r.data?.items || r.data || [];
+    if (Array.isArray(items)) {
+      for (const it of items) {
+        const processed = processMovieboxItem(it, seenIds);
+        if (processed) {
+          allItems.push(processed);
         }
       }
-    } catch (e) {}
+    }
   }
 
   return allItems;
 }
+
+app.get('/api/netfilm-search', async (req, res) => {
+  const q = (req.query.q || '').trim();
+  if (!q) return res.json({ movies: [] });
+
+  const items = await searchMovieboxAPI(q);
+  const cleanItems = items.filter(m => !isAdultContent(m.title) && !isAdultContent(m.slug) && isRelevantSearchMatch(m.title, m.slug, q));
+  return res.json({ movies: cleanItems });
+});
 
 app.get('/api/search', async (req, res) => {
   const q = (req.query.q || '').trim();

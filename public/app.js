@@ -1919,26 +1919,8 @@ async function loadMoreGenre() {
 async function searchClientSideBridge(query) {
   if (!query) return [];
   try {
-    const qClean = query.replace(/[:\-\–\(\)\[\]]+/g, ' ').trim();
-    const h5SearchUrl = `https://netfilm.world/wefeed-h5api-bff/search?q=${encodeURIComponent(qClean)}`;
-    const res = await fetch(h5SearchUrl, {
-      headers: {
-        'Accept': 'application/json, text/plain, */*',
-        'Referer': 'https://moviebox.ph/'
-      }
-    });
-    const json = await res.json();
-    const items = json?.data?.items || json?.items || [];
-    return items.map(it => ({
-      id: String(it.subject_id || it.id || ''),
-      title: it.name || it.title || '',
-      poster: it.poster_url || it.poster || '',
-      slug: it.slug || '',
-      badge: (it.name && it.name.toLowerCase().includes('hindi')) ? 'Hindi' : (it.badge || ''),
-      source: 'nexmovies',
-      type: (it.subject_type === 2 || it.type === 'tv') ? 'tv' : 'movie',
-      rating: it.rating || ''
-    }));
+    const res = await apiFetch(`/api/netfilm-search?q=${encodeURIComponent(query)}`);
+    return res?.movies || [];
   } catch(e) {
     return [];
   }
