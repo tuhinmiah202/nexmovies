@@ -522,12 +522,18 @@ async function searchMovieboxAPI(query) {
           const sid = String(it.subject_id || '');
           if (sid && sid !== '0' && !seenIds.has(sid)) {
             seenIds.add(sid);
+            let itemTitle = it.name;
+            let badge = extractBadge(it.name, it.badge);
+            if (it.slug && (it.slug.includes('-hindi-') || it.slug.includes('-cam-')) && !itemTitle.toLowerCase().includes('hindi')) {
+              itemTitle += ' [Hindi]';
+              badge = 'Hindi';
+            }
             allItems.push({
               id: sid,
-              title: it.name,
+              title: itemTitle,
               poster: it.poster_url,
               slug: it.slug,
-              badge: extractBadge(it.name, it.badge),
+              badge: badge,
               year: it.year || '',
               rating: it.rating || '',
               source: 'nexmovies',
