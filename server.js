@@ -513,6 +513,42 @@ async function searchMovieboxAPI(query) {
   const allItems = [];
   const seenIds = new Set();
 
+  // 1. Query Official Netfilm/Moviebox Web API (returns VIP, CAM, Hindi Dubbed variants!)
+  for (const qStr of searchQueries) {
+    try {
+      const netfilmUrl = `https://netfilm.world/wefeed-h5api-bff/search?q=${encodeURIComponent(qStr)}`;
+      const res = await fetch(netfilmUrl, {
+        headers: {
+          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+          'Accept': 'application/json, text/plain, */*',
+          'Referer': 'https://moviebox.ph/'
+        }
+      });
+      const json = await res.json();
+      const items = json?.data?.items || json?.items || [];
+      for (const it of items) {
+        const sid = String(it.subject_id || it.id || '');
+        if (sid && sid !== '0' && !seenIds.has(sid)) {
+          seenIds.add(sid);
+          let itemTitle = it.name || it.title || '';
+          let badge = extractBadge(itemTitle, it.badge);
+          allItems.push({
+            id: sid,
+            title: itemTitle,
+            poster: it.poster_url || it.poster || '',
+            slug: it.slug || '',
+            badge: badge,
+            year: it.year || '',
+            rating: it.rating || '',
+            source: 'nexmovies',
+            type: (it.subject_type === 2 || it.type === 'tv') ? 'tv' : 'movie'
+          });
+        }
+      }
+    } catch(e) {}
+  }
+
+  // 2. Query Vercel Backend Moviebox API
   for (const qStr of searchQueries) {
     try {
       const r = await fetch(`${API_URL}/search?q=${encodeURIComponent(qStr)}`).then(res => res.json());
@@ -595,13 +631,13 @@ app.get('/api/search', async (req, res) => {
     }
   }
 
-  // Sort combined results: Perfect exact title matches ALWAYS come #1 at top!
+  // Sort combined results: Moviebox API items ALWAYS come first (#1 position)!
   combined.sort((a, b) => {
     let relA = calculateSearchRelevance(a.title, q);
     let relB = calculateSearchRelevance(b.title, q);
 
-    if (a.source === 'nexmovies') relA += 50;
-    if (b.source === 'nexmovies') relB += 50;
+    if (a.source === 'nexmovies') relA += 500;
+    if (b.source === 'nexmovies') relB += 500;
 
     return relB - relA;
   });
