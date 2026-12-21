@@ -479,9 +479,9 @@ function calculateSearchRelevance(title, query) {
   const cleanTitle = title.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
   const cleanQuery = query.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
 
-  if (cleanTitle === cleanQuery) return 1000;
-  if (cleanTitle.startsWith(cleanQuery)) return 800;
-  if (cleanTitle.includes(cleanQuery)) return 600;
+  if (cleanTitle === cleanQuery) return 10000;
+  if (cleanTitle.startsWith(cleanQuery)) return 8000;
+  if (cleanTitle.includes(cleanQuery)) return 6000;
 
   const queryWords = cleanQuery.split(/\s+/).filter(w => w.length >= 2);
   let matchCount = 0;
@@ -490,10 +490,10 @@ function calculateSearchRelevance(title, query) {
   }
 
   if (queryWords.length > 0 && matchCount === queryWords.length) {
-    return 400 + matchCount * 10;
+    return 4000 + matchCount * 10;
   }
 
-  return matchCount * 10;
+  return matchCount * 100;
 }
 
 async function searchMovieboxAPI(query) {
@@ -596,16 +596,18 @@ app.get('/api/search', async (req, res) => {
     }
   }
 
-  // Sort combined results: Moviebox API items ALWAYS come first (#1 position)!
+  // Sort combined results: Perfect exact title matches ALWAYS come #1 at top!
   combined.sort((a, b) => {
     let relA = calculateSearchRelevance(a.title, q);
     let relB = calculateSearchRelevance(b.title, q);
 
-    if (a.source === 'nexmovies') relA += 2000;
-    if (b.source === 'nexmovies') relB += 2000;
+    if (a.source === 'nexmovies') relA += 50;
+    if (b.source === 'nexmovies') relB += 50;
 
     return relB - relA;
   });
+
+  res.json({ movies: combined });
 
   res.json({ movies: combined });
 });
