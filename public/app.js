@@ -1916,10 +1916,61 @@ async function loadMoreGenre() {
   genreState.loading = false;
 }
 
+async function searchClientSideBridge(query) {
+  if (!query) return [];
+  try {
+    const qClean = query.replace(/[:\-\–\(\)\[\]]+/g, ' ').trim();
+    const h5SearchUrl = `https://netfilm.world/wefeed-h5api-bff/search?q=${encodeURIComponent(qClean)}`;
+    const res = await fetch(h5SearchUrl, {
+      headers: {
+        'Accept': 'application/json, text/plain, */*',
+        'Referer': 'https://moviebox.ph/'
+      }
+    });
+    const json = await res.json();
+    const items = json?.data?.items || json?.items || [];
+    return items.map(it => ({
+      id: String(it.subject_id || it.id || ''),
+      title: it.name || it.title || '',
+      poster: it.poster_url || it.poster || '',
+      slug: it.slug || '',
+      badge: (it.name && it.name.toLowerCase().includes('hindi')) ? 'Hindi' : (it.badge || ''),
+      source: 'nexmovies',
+      type: (it.subject_type === 2 || it.type === 'tv') ? 'tv' : 'movie',
+      rating: it.rating || ''
+    }));
+  } catch(e) {
+    return [];
+  }
+}
+
 async function searchMovies(query) {
   showLoading();
-  const data = await apiFetch(`/api/search?q=${encodeURIComponent(query)}`);
-  const movies = data.movies || [];
+  const [serverData, bridgeItems] = await Promise.all([
+    apiFetch(`/api/search?q=${encodeURIComponent(query)}`).catch(() => ({ movies: [] })),
+    searchClientSideBridge(query).catch(() => [])
+  ]);
+
+  const serverMovies = serverData.movies || [];
+  const seenIds = new Set();
+  const combined = [];
+
+  for (const m of serverMovies) {
+    if (m.id && !seenIds.has(m.id)) {
+      seenIds.add(m.id);
+      combined.push(m);
+    }
+  }
+
+  for (const b of bridgeItems) {
+    if (b.id && !seenIds.has(b.id)) {
+      seenIds.add(b.id);
+      combined.push(b);
+    }
+  }
+
+  const movies = combined;
+
   if (!movies.length) {
     contentArea.innerHTML = `<div class="no-results"><p>No results for "${esc(query)}"</p></div>`;
   } else {

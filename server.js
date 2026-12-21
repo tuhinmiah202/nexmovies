@@ -575,22 +575,22 @@ app.get('/api/search', async (req, res) => {
   const cleanTmdb = tmdbItems.filter(t => !isAdultContent(t.title) && !isAdultContent(t.slug));
 
   const seenIds = new Set();
-  const seenMovieboxCleanTitles = new Set();
+  const seenExactTitles = new Set();
   const combined = [];
 
-  // Moviebox items ALWAYS FIRST
+  // Moviebox items
   for (const m of cleanMoviebox) {
     if (m.id && m.id !== '0' && !seenIds.has(m.id)) {
       seenIds.add(m.id);
-      seenMovieboxCleanTitles.add(m.title.toLowerCase().replace(/[^a-z0-9]+/g, ''));
+      seenExactTitles.add(m.title.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim());
       combined.push(m);
     }
   }
 
-  // TMDB items appended ONLY if not already represented in Moviebox
+  // TMDB items appended ONLY if exact title match does not already exist in Moviebox
   for (const t of cleanTmdb) {
-    const cleanKey = t.title.toLowerCase().replace(/[^a-z0-9]+/g, '');
-    if (cleanKey && !seenMovieboxCleanTitles.has(cleanKey) && !seenIds.has(t.id)) {
+    const exactKey = t.title.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+    if (exactKey && !seenExactTitles.has(exactKey) && !seenIds.has(t.id)) {
       seenIds.add(t.id);
       combined.push(t);
     }
@@ -607,9 +607,7 @@ app.get('/api/search', async (req, res) => {
     return relB - relA;
   });
 
-  res.json({ movies: combined });
-
-  res.json({ movies: combined });
+  return res.json({ movies: combined });
 });
 
 function cleanSuggestionWord(rawWord) {
