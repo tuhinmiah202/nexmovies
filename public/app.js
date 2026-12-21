@@ -542,7 +542,6 @@ function resolveApiUrl(path) {
   if (path.startsWith('http://') || path.startsWith('https://')) return path;
   return path;
 }
-}
 
 // --- Fetch ---
 async function apiFetch(url) {
