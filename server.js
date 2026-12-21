@@ -549,20 +549,6 @@ async function searchMovieboxAPI(query) {
 
   return allItems;
 }
-              badge: badge,
-              year: it.year || '',
-              rating: it.rating || '',
-              source: 'nexmovies',
-              type: it.subject_type === 2 ? 'tv' : 'movie'
-            });
-          }
-        }
-      }
-    } catch (e) {}
-  }
-
-  return allItems;
-}
 
 app.get('/api/search', async (req, res) => {
   const q = (req.query.q || '').trim();
