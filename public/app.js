@@ -2870,8 +2870,12 @@ async function openDetail(source, type, id, slug) {
           const frame = document.getElementById('playerFrame');
           if (frame) {
             destroyPlayers();
-            frame.innerHTML = '<div id="artplayer-app" style="width:100%;aspect-ratio:16/9;border-radius:12px;overflow:hidden;"></div>';
-            initArtPlayer();
+            if (window.__currentStream && window.__currentStream.isEmbed) {
+              initEmbedPlayer(window.__currentStream.src, window.__currentStream.resolutions);
+            } else {
+              frame.innerHTML = '<div id="artplayer-app" style="width:100%;aspect-ratio:16/9;border-radius:12px;overflow:hidden;"></div>';
+              initArtPlayer();
+            }
           }
         } else {
           showLoading();
