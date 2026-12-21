@@ -606,7 +606,6 @@ app.get('/api/search', async (req, res) => {
 
     return relB - relA;
   });
-  });
 
   res.json({ movies: combined });
 });
