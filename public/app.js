@@ -132,55 +132,6 @@ async function runClientSideStreamBridge(subjectId, slug, se, ep) {
   return null;
 }
 
-// Client-Side Direct Search Bridge (Fetches directly using user's real browser IP)
-async function runClientSideSearchBridge(query) {
-  if (!query || query.trim().length < 2) return [];
-  const q = query.trim();
-  const searchQueries = [q, `${q} Hindi`, `${q} CAM`].filter(Boolean);
-
-  try {
-    const responses = await Promise.all(
-      searchQueries.map(qStr =>
-        fetch(`https://netfilm.world/wefeed-h5api-bff/search?q=${encodeURIComponent(qStr)}`, {
-          headers: {
-            'Accept': 'application/json, text/plain, */*',
-            'Referer': 'https://moviebox.ph/'
-          }
-        }).then(r => r.json()).catch(() => ({ data: [] }))
-      )
-    );
-
-    const rawItems = [];
-    responses.forEach(res => {
-      const list = res?.data || res?.items || [];
-      if (Array.isArray(list)) rawItems.push(...list);
-    });
-
-    const results = [];
-    const seen = new Set();
-    for (const it of rawItems) {
-      const id = String(it.subjectId || it.subject_id || '');
-      if (id && id !== '0' && !seen.has(id)) {
-        seen.add(id);
-        results.push({
-          id: id,
-          title: it.name || it.title || 'Untitled',
-          poster: it.posterUrl || it.poster_url || it.cover?.url || '',
-          slug: it.detailPath || it.slug || '',
-          badge: it.badge || '',
-          year: it.releaseDate ? String(it.releaseDate).substring(0, 4) : (it.year || ''),
-          rating: it.imdbRatingValue || it.rating || '',
-          source: 'nexmovies',
-          type: it.subjectType === 2 || it.subject_type === 2 ? 'tv' : 'movie'
-        });
-      }
-    }
-    return results;
-  } catch (e) {
-    return [];
-  }
-}
-
 // Stop any running server-side transcode session
 function stopCurrentTranscode() {
   if (window.__transcodeId) {
@@ -2003,36 +1954,12 @@ async function loadMoreGenre() {
 
 async function searchMovies(query) {
   showLoading();
-
-  // Parallel fetch: Backend Search API + Direct Client-Side Netfilm/Moviebox H5 Search
-  const searchPromises = [
-    apiFetch(`/api/search?q=${encodeURIComponent(query)}`).catch(() => ({ movies: [] })),
-    runClientSideSearchBridge(query).catch(() => [])
-  ];
-
-  const [backendData, clientSideItems] = await Promise.all(searchPromises);
-  const backendMovies = (backendData && backendData.movies) ? backendData.movies : [];
-
-  // Merge client-side items (uses user's real browser residential IP context!)
-  const seenIds = new Set(backendMovies.map(m => m.id));
-  const seenTitles = new Set(backendMovies.map(m => (m.title || '').toLowerCase().replace(/[^a-z0-9]+/g, '')));
-  const finalMovies = [...backendMovies];
-
-  if (Array.isArray(clientSideItems)) {
-    for (const item of clientSideItems) {
-      const cleanTitle = (item.title || '').toLowerCase().replace(/[^a-z0-9]+/g, '');
-      if (item.id && !seenIds.has(item.id) && !seenTitles.has(cleanTitle)) {
-        seenIds.add(item.id);
-        seenTitles.add(cleanTitle);
-        finalMovies.push(item);
-      }
-    }
-  }
-
-  if (!finalMovies.length) {
+  const data = await apiFetch(`/api/search?q=${encodeURIComponent(query)}`);
+  const movies = data.movies || [];
+  if (!movies.length) {
     contentArea.innerHTML = `<div class="no-results"><p>No results for "${esc(query)}"</p></div>`;
   } else {
-    contentArea.innerHTML = `<div class="movie-row"><div class="row-header"><h2 class="row-title">🔍 "${esc(query)}" — ${finalMovies.length} results</h2></div><div class="movie-grid">${finalMovies.map(renderCard).join('')}</div></div>`;
+    contentArea.innerHTML = `<div class="movie-row"><div class="row-header"><h2 class="row-title">🔍 "${esc(query)}" — ${movies.length} results</h2></div><div class="movie-grid">${movies.map(renderCard).join('')}</div></div>`;
     attachCardListeners();
   }
   hideLoading();
@@ -2257,24 +2184,24 @@ function getEmbedServers(type, id, se, ep) {
   else if (savedLang.includes('spanish') || savedLang.includes('es')) langCode = 'es';
   else if (savedLang.includes('french') || savedLang.includes('fr')) langCode = 'fr';
   else if (savedLang.includes('bengali') || savedLang.includes('bn')) langCode = 'bn';
+  else if (savedLang.includes('tamil') || savedLang.includes('ta')) langCode = 'ta';
+  else if (savedLang.includes('telugu') || savedLang.includes('te')) langCode = 'te';
 
   const audioParams = `?audio_lang=${langCode}&audio=${langCode}&audio_track=${langCode}&audio_name=hindi&dub=${langCode}&ds_lang=${langCode}&language=hindi&preferred_lang=hindi&default_audio=hindi&ds=${langCode}`;
 
   if (type === 'tv') {
     return [
       { name: 'Server 1 (MultiEmbed)', url: `https://multiembed.mov/?video_id=${id}&tmdb=1&s=${s}&e=${e}&audio_lang=${langCode}&dub=${langCode}&ds_lang=${langCode}` },
-      { name: 'Server 2 (YapGrid)', url: `https://yapgrid.com/embed/tv/${id}/${s}/${e}${audioParams}` },
-      { name: 'Server 3 (VidCore)', url: `https://vidcore.org/embed/tv/${id}/${s}/${e}${audioParams}` },
+      { name: 'Server 2 (VidCore)', url: `https://vidcore.org/embed/tv/${id}/${s}/${e}${audioParams}` },
+      { name: 'Server 3 (YapGrid)', url: `https://yapgrid.com/embed/tv/${id}/${s}/${e}${audioParams}` },
       { name: 'Server 4 (2Embed)', url: `https://www.2embed.cc/embedtv/${id}&s=${s}&e=${e}&audio_lang=${langCode}` },
-      { name: 'Server 5 (VidSrc)', url: `https://vidsrc.cc/v2/embed/tv/${id}/${s}/${e}` },
     ];
   }
   return [
     { name: 'Server 1 (MultiEmbed)', url: `https://multiembed.mov/?video_id=${id}&tmdb=1&audio_lang=${langCode}&dub=${langCode}&ds_lang=${langCode}` },
-    { name: 'Server 2 (YapGrid)', url: `https://yapgrid.com/embed/movie/${id}${audioParams}` },
-    { name: 'Server 3 (VidCore)', url: `https://vidcore.org/embed/movie/${id}${audioParams}` },
+    { name: 'Server 2 (VidCore)', url: `https://vidcore.org/embed/movie/${id}${audioParams}` },
+    { name: 'Server 3 (YapGrid)', url: `https://yapgrid.com/embed/movie/${id}${audioParams}` },
     { name: 'Server 4 (2Embed)', url: `https://www.2embed.cc/embed/${id}?audio_lang=${langCode}` },
-    { name: 'Server 5 (VidSrc)', url: `https://vidsrc.cc/v2/embed/movie/${id}` },
   ];
 }
 
@@ -2453,17 +2380,11 @@ async function openDetail(source, type, id, slug) {
         for (const q of queryVariants) {
           if (!q || q.length < 2) continue;
           try {
-            const [localData, clientData] = await Promise.all([
-              apiFetch(`/api/search?q=${encodeURIComponent(q)}`).catch(() => ({ movies: [] })),
-              runClientSideSearchBridge(q).catch(() => [])
-            ]);
-            const combinedMb = [
-              ...(localData?.movies || []).map(m => ({ subject_id: m.id, name: m.title, slug: m.slug })),
-              ...(clientData || []).map(m => ({ subject_id: m.id, name: m.title, slug: m.slug }))
-            ];
-            if (combinedMb.length > 0) {
-              matched = findBestMovieboxMatch(combinedMb, detail.title || q);
-              if (matched && matched.subject_id) break;
+            const mbSearch = await fetch(`https://moviebox-api-steel.vercel.app/search?q=${encodeURIComponent(q)}`).then(r => r.json());
+            const mbItems = mbSearch.items || [];
+            if (mbItems.length > 0) {
+              matched = findBestMovieboxMatch(mbItems, detail.title || q);
+              if (matched) break;
             }
           } catch(e) {}
         }
@@ -2711,20 +2632,20 @@ async function openDetail(source, type, id, slug) {
         episodeGrid += `<button class="ep-btn" data-ep="${i}">${String(i).padStart(2, '0')}</button>`;
       }
 
-      const serverTabsHtml = isEmbed ? `
+      const serverTabsHtml = `
         <div class="format-section">
-          <span class="format-title">Backup Server</span>
+          <span class="format-title">Server</span>
         </div>
         <div class="season-tabs server-tabs" id="serverTabs">
-          <button class="season-tab server-tab active" data-server="multiembed">Server 1 (MultiEmbed)</button>
+          <button class="season-tab server-tab active" data-server="main">Server 1 (Main API)</button>
           <button class="season-tab server-tab" data-server="yapgrid">Server 2 (YapGrid)</button>
           <button class="season-tab server-tab" data-server="vidcore">Server 3 (VidCore)</button>
-          <button class="season-tab server-tab" data-server="2embed">Server 4 (2Embed)</button>
-          <button class="season-tab server-tab" data-server="vidsrc">Server 5 (VidSrc)</button>
-        </div>` : '';
+          <button class="season-tab server-tab" data-server="multiembed">Server 4 (MultiEmbed)</button>
+        </div>`;
 
       resourcesHtml = `
         <div class="detail-resources">
+          ${serverTabsHtml}
           ${dubSelectorHtml}
           <div class="format-section">
             <span class="format-title">Format</span>
@@ -2738,18 +2659,16 @@ async function openDetail(source, type, id, slug) {
     } else {
       const resource = detail.resource || {};
       const sourceName = resource.source || 'Nexmovies';
-
-      resourcesHtml = `
-        <div class="detail-resources">
-          ${dubSelectorHtml}
-          <div class="format-section">
-            <span class="format-title">Format</span>
-            <span class="format-info">${esc(formatLabel)}</span>
-          </div>
-          <div class="resources-title">Resources</div>
-          <div class="resources-source">Source: ${esc(sourceName)} | By ${esc(resource.uploadBy || 'N/A')}</div>
+      const serverTabsHtml = `
+        <div class="format-section">
+          <span class="format-title">Server</span>
+        </div>
+        <div class="season-tabs server-tabs" id="serverTabs">
+          <button class="season-tab server-tab active" data-server="main">Server 1 (Main API)</button>
+          <button class="season-tab server-tab" data-server="yapgrid">Server 2 (YapGrid)</button>
+          <button class="season-tab server-tab" data-server="vidcore">Server 3 (VidCore)</button>
+          <button class="season-tab server-tab" data-server="multiembed">Server 4 (MultiEmbed)</button>
         </div>`;
-    }
 
       resourcesHtml = `
         <div class="detail-resources">
@@ -2927,8 +2846,8 @@ async function openDetail(source, type, id, slug) {
           let targetServer = servers[0];
           if (serverKey === 'yapgrid') targetServer = servers[0];
           else if (serverKey === 'vidcore') targetServer = servers[1] || servers[0];
-          else if (serverKey === '2embed') targetServer = servers[2] || servers[0];
-          else if (serverKey === 'vidsrc') targetServer = servers[3] || servers[0];
+          else if (serverKey === 'multiembed') targetServer = servers[2] || servers[0];
+          else if (serverKey === '2embed') targetServer = servers[3] || servers[0];
 
           destroyPlayers();
           initEmbedPlayer(targetServer.url, servers);
