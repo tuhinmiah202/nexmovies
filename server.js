@@ -590,14 +590,16 @@ app.get('/api/search', async (req, res) => {
     }
   }
 
-  // Sort combined results by relevance to search query
+  // Sort combined results: Moviebox API items ALWAYS come first (#1 position)!
   combined.sort((a, b) => {
-    const relA = calculateSearchRelevance(a.title, q);
-    const relB = calculateSearchRelevance(b.title, q);
-    if (relA !== relB) return relB - relA;
-    if (a.source === 'nexmovies' && b.source !== 'nexmovies') return -1;
-    if (b.source === 'nexmovies' && a.source !== 'nexmovies') return 1;
-    return 0;
+    let relA = calculateSearchRelevance(a.title, q);
+    let relB = calculateSearchRelevance(b.title, q);
+
+    if (a.source === 'nexmovies') relA += 2000;
+    if (b.source === 'nexmovies') relB += 2000;
+
+    return relB - relA;
+  });
   });
 
   res.json({ movies: combined });
