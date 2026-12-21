@@ -456,20 +456,19 @@ function isAdultContent(text) {
 
 function isRelevantSearchMatch(title, slug, query) {
   if (!query) return true;
-  // Ignore 4-digit year numbers in query for matching title/slug
-  const queryNoYear = query.replace(/\b(19|20)\d{2}\b/g, '').trim();
-  const qClean = (queryNoYear || query).trim().toLowerCase();
+  const qClean = query.toLowerCase().replace(/[:\-\–\(\)\[\]]+/g, ' ').replace(/\s+/g, ' ').trim();
   if (qClean.length < 2) return true;
-  const titleClean = (title || '').toLowerCase();
-  const slugClean = (slug || '').toLowerCase();
+  const titleClean = (title || '').toLowerCase().replace(/[:\-\–\(\)\[\]]+/g, ' ').replace(/\s+/g, ' ').trim();
+  const slugClean = (slug || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
 
-  if (titleClean.includes(qClean) || slugClean.includes(qClean)) return true;
+  const qNoSpace = qClean.replace(/\s+/g, '');
+  const titleNoSpace = titleClean.replace(/\s+/g, '');
 
-  const words = qClean.split(/\s+/).filter(w => w.length >= 2);
+  if (titleClean.includes(qClean) || slugClean.includes(qClean) || titleNoSpace.includes(qNoSpace)) return true;
+
+  const words = qClean.split(/\s+/).filter(w => w.length >= 2 && !/movie|series|season|episode|full|hindi|dub|cam/i.test(w));
   if (words.length > 0) {
-    const firstWord = words[0];
-    if (firstWord && (titleClean.includes(firstWord) || slugClean.includes(firstWord))) return true;
-    return words.some(w => titleClean.includes(w) || slugClean.includes(w));
+    return words.every(w => titleClean.includes(w) || slugClean.includes(w) || titleNoSpace.includes(w));
   }
   return false;
 }
@@ -570,9 +569,9 @@ app.get('/api/search', async (req, res) => {
     }));
   } catch (e) {}
 
-  // Filter out adult items
-  const cleanMoviebox = movieboxItems.filter(m => !isAdultContent(m.title) && !isAdultContent(m.slug));
-  const cleanTmdb = tmdbItems.filter(t => !isAdultContent(t.title) && !isAdultContent(t.slug));
+  // Filter out adult items & non-matching irrelevant items
+  const cleanMoviebox = movieboxItems.filter(m => !isAdultContent(m.title) && !isAdultContent(m.slug) && isRelevantSearchMatch(m.title, m.slug, q));
+  const cleanTmdb = tmdbItems.filter(t => !isAdultContent(t.title) && !isAdultContent(t.slug) && isRelevantSearchMatch(t.title, t.slug, q));
 
   const seenIds = new Set();
   const seenExactTitles = new Set();
