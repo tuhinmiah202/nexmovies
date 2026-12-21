@@ -2420,15 +2420,15 @@ async function openDetail(source, type, id, slug) {
             }
             if (data && data.has_resource && (data.sources?.length || data.dash?.length || data.hls?.length)) {
               streamData = data;
-              source = 'nexmovies';
-              id = matched.subject_id;
-              slug = matched.slug;
-              detail.source = 'nexmovies';
-              detail.id = matched.subject_id;
-              detail.slug = matched.slug;
-              detail.resource = { source: 'Nexmovies', uploadBy: 'MovieBox' };
-              isEmbed = false;
             }
+            // Always link matched Moviebox title to Nexmovies/MovieBox source
+            source = 'nexmovies';
+            id = matched.subject_id;
+            slug = matched.slug;
+            detail.source = 'nexmovies';
+            detail.id = matched.subject_id;
+            detail.slug = matched.slug;
+            detail.resource = { source: 'Nexmovies', uploadBy: 'MovieBox' };
           } catch (e) {}
         }
       } catch (e) {}
