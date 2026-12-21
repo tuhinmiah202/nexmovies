@@ -1073,27 +1073,50 @@ async function loadHomePage() {
   let data = null;
   let rec = null;
 
-  for (let attempt = 1; attempt <= 3; attempt++) {
+  try {
+    const results = await Promise.all([
+      apiFetch('/api/home').catch(() => null),
+      apiFetch('/api/recent-movies').catch(() => null)
+    ]);
+    data = results[0];
+    rec = results[1];
+  } catch (e) {}
+
+  // Fallback directly to upstream Moviebox API if local /api/home returned empty
+  if (!data || !Array.isArray(data.sections) || data.sections.length === 0) {
     try {
-      const results = await Promise.all([
-        apiFetch('/api/home'),
-        apiFetch('/api/recent-movies')
-      ]);
-      data = results[0];
-      rec = results[1];
-      if (data && Array.isArray(data.sections) && data.sections.length > 0) {
-        break; // Successfully got home sections
+      const rawRes = await fetch('https://moviebox-api-steel.vercel.app/home').then(r => r.json());
+      if (rawRes && Array.isArray(rawRes.sections) && rawRes.sections.length > 0) {
+        data = {
+          sections: rawRes.sections.map(s => ({
+            title: s.section || s.title || 'Section',
+            items: (s.items || []).map(it => ({
+              id: String(it.subject_id || it.id || ''),
+              title: it.name || it.title || '',
+              poster: it.poster_url || it.poster || '',
+              slug: it.slug || '',
+              badge: it.badge || '',
+              source: 'nexmovies',
+              type: it.type || (it.subject_type === 2 ? 'tv' : 'movie'),
+              backdrop: it.image_url || it.backdrop || it.poster_url || '',
+              rating: it.rating || ''
+            }))
+          }))
+        };
       }
-    } catch (e) {}
-    await new Promise(r => setTimeout(r, 500)); // Cold start delay
+    } catch(e) {}
   }
 
   const sections = (data && data.sections) ? data.sections : [];
 
   if (!sections.length) {
     if (!hasRenderedCache) {
-      contentArea.innerHTML = '<div class="no-results"><p>Loading content, please wait...</p></div>';
-      setTimeout(() => loadHomePage(), 1500); // Retry load
+      contentArea.innerHTML = `
+        <div class="no-results" style="text-align:center;padding:60px 20px;">
+          <h2>Unable to load home sections</h2>
+          <p>Please check your network connection and try again.</p>
+          <button class="hero-play-btn" style="margin-top:16px;" onclick="loadHomePage()">Retry Loading</button>
+        </div>`;
     }
     return;
   }
