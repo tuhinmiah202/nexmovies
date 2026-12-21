@@ -2390,15 +2390,26 @@ async function openDetail(source, type, id, slug) {
             }
             if (data && data.has_resource && (data.sources?.length || data.dash?.length || data.hls?.length)) {
               streamData = data;
+              try {
+                const mbDetail = await apiFetch(`/api/detail?type=${detail.type}&id=${matched.subject_id}&source=nexmovies&slug=${matched.slug || ''}`);
+                if (mbDetail && mbDetail.id) {
+                  detail = mbDetail;
+                  currentDetail = mbDetail;
+                }
+              } catch(e) {}
             }
             // Always link matched Moviebox title to Nexmovies/MovieBox source
             source = 'nexmovies';
             id = matched.subject_id;
             slug = matched.slug;
-            detail.source = 'nexmovies';
-            detail.id = matched.subject_id;
-            detail.slug = matched.slug;
-            detail.resource = { source: 'Nexmovies', uploadBy: 'MovieBox' };
+            if (detail) {
+              detail.source = 'nexmovies';
+              detail.id = matched.subject_id;
+              detail.slug = matched.slug;
+              if (!detail.resource || !detail.resource.source) {
+                detail.resource = { source: 'Nexmovies', uploadBy: 'MovieBox' };
+              }
+            }
           } catch (e) {}
         }
       } catch (e) {}
