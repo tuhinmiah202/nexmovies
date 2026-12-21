@@ -500,10 +500,13 @@ async function searchMovieboxAPI(query) {
   if (!query) return [];
   const qClean = query.replace(/[:\-\–\(\)\[\]]+/g, ' ').replace(/\s+/g, ' ').trim();
   const qNoSpace = query.toLowerCase().replace(/[^a-z0-9]+/g, '');
+  const words = qClean.split(/\s+/).filter(w => w.length >= 3);
+  const mainWords = words.filter(w => !/movie|series|season|episode|full|hindi|dub/i.test(w));
 
   const searchQueries = [
     query,
     qClean,
+    ...mainWords,
     `${qClean} Hindi`,
     qNoSpace
   ].filter((v, i, self) => v && v.length >= 2 && self.indexOf(v) === i);

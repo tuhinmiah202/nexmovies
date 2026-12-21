@@ -2310,17 +2310,22 @@ async function openDetail(source, type, id, slug) {
     // If source is TMDB, try matching title against Moviebox API first for direct Moviebox CDN playback
     if (source === 'tmdb' && detail && detail.title) {
       try {
+        const cleanTitle = detail.title.replace(/\[[^\]]*\]/g, '').replace(/\([^\)]*\)/g, '').replace(/[:\-\–]/g, ' ').replace(/\s+/g, ' ').trim();
+        const titleWords = cleanTitle.split(/\s+/).filter(w => w.length >= 3);
+        const mainWord = titleWords.find(w => !/avengers|marvel|movie|the|series/i.test(w)) || titleWords[titleWords.length - 1] || cleanTitle;
+
         const queryVariants = [
+          cleanTitle,
+          mainWord,
           detail.title,
-          detail.title.replace(/([a-z])([A-Z])/g, '$1 $2'),
-          detail.title.split(/[:\-\–]/)[0].trim(),
-          detail.title.split(/\s+/)[0]
-        ];
+          cleanTitle.replace(/Avengers:?/gi, '').trim(),
+          cleanTitle.replace(/Marvel's?/gi, '').trim()
+        ].filter((v, i, self) => v && v.length >= 2 && self.indexOf(v) === i);
 
         function findBestMovieboxMatch(items, targetTitle) {
           if (!items || !items.length || !targetTitle) return null;
           const targetClean = targetTitle.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
-          const targetWords = targetClean.split(/\s+/).filter(w => w.length >= 2);
+          const targetWords = targetClean.split(/\s+/).filter(w => w.length >= 3);
 
           let bestItem = null;
           let bestScore = -1;
@@ -2332,16 +2337,17 @@ async function openDetail(source, type, id, slug) {
             let score = 0;
             if (nameClean === targetClean) {
               score = 1000;
-            } else if (nameClean.includes(targetClean)) {
+            } else if (nameClean.includes(targetClean) || targetClean.includes(nameClean)) {
               score = 800;
-            } else if (targetWords.length > 0 && targetWords.every(w => nameClean.includes(w))) {
-              score = 600;
             } else if (targetWords.length > 0) {
               const matchedCount = targetWords.filter(w => nameClean.includes(w)).length;
-              if (matchedCount === targetWords.length) score = 400;
+              if (matchedCount > 0) {
+                score = matchedCount * 200;
+                if (nameClean.includes('hindi')) score += 50;
+              }
             }
 
-            if (score > bestScore && score >= 400) {
+            if (score > bestScore && score >= 200) {
               bestScore = score;
               bestItem = m;
             }
