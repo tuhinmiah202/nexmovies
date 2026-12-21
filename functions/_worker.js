@@ -106,6 +106,49 @@ function calculateSearchRelevance(title, query) {
   return matchCount * 10;
 }
 
+async function searchMovieboxAPIWorker(query) {
+  if (!query) return [];
+  const qClean = query.replace(/[:\-\–\(\)\[\]]+/g, ' ').replace(/\s+/g, ' ').trim();
+  const qNoSpace = query.toLowerCase().replace(/[^a-z0-9]+/g, '');
+
+  const searchQueries = [
+    query,
+    qClean,
+    `${qClean} Hindi`,
+    qNoSpace
+  ].filter((v, i, self) => v && v.length >= 2 && self.indexOf(v) === i);
+
+  const allItems = [];
+  const seenIds = new Set();
+
+  for (const qStr of searchQueries) {
+    try {
+      const r = await fetch(`https://moviebox-api-steel.vercel.app/search?q=${encodeURIComponent(qStr)}`).then(res => res.json());
+      if (Array.isArray(r.items)) {
+        for (const it of r.items) {
+          const sid = String(it.subject_id || '');
+          if (sid && sid !== '0' && !seenIds.has(sid)) {
+            seenIds.add(sid);
+            allItems.push({
+              id: sid,
+              title: it.name,
+              poster: it.poster_url,
+              slug: it.slug,
+              badge: extractBadge(it.name, it.badge),
+              year: it.year || '',
+              rating: it.rating || '',
+              source: 'nexmovies',
+              type: it.subject_type === 2 ? 'tv' : 'movie'
+            });
+          }
+        }
+      }
+    } catch (e) {}
+  }
+
+  return allItems;
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
@@ -127,22 +170,9 @@ export default {
 
       if (url.pathname === '/api/search') {
         const q = (url.searchParams.get('q') || '').trim();
-        let mbItems = [];
+        let mbItems = await searchMovieboxAPIWorker(q);
         let tmdbItems = [];
-        try {
-          const r = await fetch(`https://moviebox-api-steel.vercel.app/search?q=${encodeURIComponent(q)}`).then(res => res.json());
-          mbItems = (r.items || []).map(it => ({
-            id: String(it.subject_id || ''),
-            title: it.name,
-            poster: it.poster_url,
-            slug: it.slug,
-            badge: extractBadge(it.name, it.badge),
-            year: it.year || '',
-            rating: it.rating || '',
-            source: 'nexmovies',
-            type: it.subject_type === 2 ? 'tv' : 'movie'
-          }));
-        } catch(e) {}
+
         try {
           const tmdbRes = await fetch(`https://api.themoviedb.org/3/search/multi?api_key=2dca580c2a14b55200e784d157207b4d&query=${encodeURIComponent(q)}`).then(res => res.json());
           tmdbItems = (tmdbRes.results || []).filter(it => (it.media_type === 'movie' || it.media_type === 'tv') && it.poster_path).map(it => ({

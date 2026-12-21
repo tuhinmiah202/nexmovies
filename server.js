@@ -485,28 +485,55 @@ function calculateSearchRelevance(title, query) {
   return matchCount * 10;
 }
 
+async function searchMovieboxAPI(query) {
+  if (!query) return [];
+  const qClean = query.replace(/[:\-\–\(\)\[\]]+/g, ' ').replace(/\s+/g, ' ').trim();
+  const qNoSpace = query.toLowerCase().replace(/[^a-z0-9]+/g, '');
+
+  const searchQueries = [
+    query,
+    qClean,
+    `${qClean} Hindi`,
+    qNoSpace
+  ].filter((v, i, self) => v && v.length >= 2 && self.indexOf(v) === i);
+
+  const allItems = [];
+  const seenIds = new Set();
+
+  for (const qStr of searchQueries) {
+    try {
+      const r = await fetch(`${API_URL}/search?q=${encodeURIComponent(qStr)}`).then(res => res.json());
+      if (Array.isArray(r.items)) {
+        for (const it of r.items) {
+          const sid = String(it.subject_id || '');
+          if (sid && sid !== '0' && !seenIds.has(sid)) {
+            seenIds.add(sid);
+            allItems.push({
+              id: sid,
+              title: it.name,
+              poster: it.poster_url,
+              slug: it.slug,
+              badge: extractBadge(it.name, it.badge),
+              year: it.year || '',
+              rating: it.rating || '',
+              source: 'nexmovies',
+              type: it.subject_type === 2 ? 'tv' : 'movie'
+            });
+          }
+        }
+      }
+    } catch (e) {}
+  }
+
+  return allItems;
+}
+
 app.get('/api/search', async (req, res) => {
   const q = (req.query.q || '').trim();
   if (!q) return res.json({ movies: [] });
 
-  let movieboxItems = [];
+  let movieboxItems = await searchMovieboxAPI(q);
   let tmdbItems = [];
-
-  // 1. Fetch from Moviebox
-  try {
-    const r = await fetch(`${API_URL}/search?q=${encodeURIComponent(q)}`).then(res => res.json());
-    movieboxItems = (r.items || []).map(it => ({
-      id: String(it.subject_id || ''),
-      title: it.name,
-      poster: it.poster_url,
-      slug: it.slug,
-      badge: extractBadge(it.name, it.badge),
-      year: it.year || '',
-      rating: it.rating || '',
-      source: 'nexmovies',
-      type: it.subject_type === 2 ? 'tv' : 'movie'
-    }));
-  } catch (e) {}
 
   // 2. Fetch from TMDB for global movies/shows not on Moviebox
   try {
@@ -583,7 +610,8 @@ app.get('/api/search/suggest', async (req, res) => {
 
   // 1. Suggestions from Moviebox
   try {
-    const r = await fetch(`${API_URL}/search/suggest?q=${encodeURIComponent(q)}`).then(res => res.json());
+    const qClean = q.replace(/[:\-\–\(\)\[\]]+/g, ' ').replace(/\s+/g, ' ').trim();
+    const r = await fetch(`${API_URL}/search/suggest?q=${encodeURIComponent(qClean || q)}`).then(res => res.json());
     (r.suggestions || []).forEach(s => {
       if (s && s.word && !isAdultContent(s.word)) {
         const cleanWord = cleanSuggestionWord(s.word);
