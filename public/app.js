@@ -536,70 +536,12 @@ document.addEventListener('click', (e) => {
   }
 });
 
-// --- API Routing & Resolution for Static Hosts (Cloudflare Pages/Workers, Netlify, etc.) ---
-const BACKEND_API_BASE = 'https://moviebox-api-steel.vercel.app';
-
+// --- API Routing & Resolution ---
 function resolveApiUrl(path) {
   if (!path) return path;
   if (path.startsWith('http://') || path.startsWith('https://')) return path;
-
-  // On static hosts without Express backend, resolve relative /api/* paths directly to Vercel API
-  const isStaticHost = window.location.hostname.includes('workers.dev') ||
-                       window.location.hostname.includes('pages.dev') ||
-                       window.location.hostname.includes('netlify.app') ||
-                       window.location.hostname.includes('vercel.app') ||
-                       window.location.hostname.includes('github.io');
-
-  if (!isStaticHost) return path;
-
-  if (path.startsWith('/api/home/categories')) return `${BACKEND_API_BASE}/home/categories`;
-  if (path.startsWith('/api/home')) return `${BACKEND_API_BASE}/home`;
-  if (path.startsWith('/api/recent-movies')) return `${BACKEND_API_BASE}/movies?page=1`;
-  if (path.startsWith('/api/detail')) {
-    const params = new URLSearchParams(path.split('?')[1] || '');
-    const slug = params.get('slug') || '';
-    return `${BACKEND_API_BASE}/detail/${encodeURIComponent(slug)}`;
-  }
-  if (path.startsWith('/api/stream/')) {
-    const parts = path.split('?');
-    const pathParts = parts[0].split('/');
-    const id = pathParts[3];
-    const isCaptions = parts[0].includes('/captions');
-    if (isCaptions) {
-      return `${BACKEND_API_BASE}/api/stream/${id}/captions?${parts[1] || ''}`;
-    }
-    return `${BACKEND_API_BASE}/api/stream/${id}?${parts[1] || ''}`;
-  }
-  if (path.startsWith('/api/stream?')) {
-    const params = new URLSearchParams(path.split('?')[1] || '');
-    const subjectId = params.get('subject_id') || '';
-    const slug = params.get('slug') || '';
-    const se = params.get('se') || '0';
-    const ep = params.get('ep') || '0';
-    return `${BACKEND_API_BASE}/api/stream/${subjectId}?detail_path=${encodeURIComponent(slug)}&se=${se}&ep=${ep}`;
-  }
-  if (path.startsWith('/api/search/suggest')) {
-    const q = new URLSearchParams(path.split('?')[1] || '').get('q') || '';
-    return `${BACKEND_API_BASE}/search/suggest?q=${encodeURIComponent(q)}`;
-  }
-  if (path.startsWith('/api/search')) {
-    const q = new URLSearchParams(path.split('?')[1] || '').get('q') || '';
-    return `${BACKEND_API_BASE}/search?q=${encodeURIComponent(q)}`;
-  }
-  if (path.startsWith('/api/movies')) return `${BACKEND_API_BASE}${path.replace('/api', '')}`;
-  if (path.startsWith('/api/tv-series')) return `${BACKEND_API_BASE}${path.replace('/api', '')}`;
-  if (path.startsWith('/api/animation')) return `${BACKEND_API_BASE}${path.replace('/api', '')}`;
-  if (path.startsWith('/api/ranking')) return `${BACKEND_API_BASE}${path.replace('/api', '')}`;
-  if (path.startsWith('/api/top-imdb')) return `${BACKEND_API_BASE}${path.replace('/api', '')}`;
-  if (path.startsWith('/api/dubbed')) return `${BACKEND_API_BASE}${path.replace('/api', '')}`;
-  if (path.startsWith('/api/genre')) return `${BACKEND_API_BASE}${path.replace('/api', '')}`;
-  if (path.startsWith('/api/section')) {
-    const params = new URLSearchParams(path.split('?')[1] || '');
-    const name = params.get('name') || '';
-    return `${BACKEND_API_BASE}/home`;
-  }
-
   return path;
+}
 }
 
 // --- Fetch ---
