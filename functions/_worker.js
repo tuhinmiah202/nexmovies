@@ -86,6 +86,18 @@ function cleanSuggestionWord(rawWord) {
 
 const ADULT_KEYWORDS_REGEX = /\b(18\+|adult|porn|porno|sex|sexy|xxx|x-rated|nude|nudity|erotic|erotica|hentai|softcore|strip|desire|sensual|hot short|hot tv|hot series|uncensored)\b/i;
 
+function extractItemsList(r) {
+  if (!r) return [];
+  if (Array.isArray(r)) return r;
+  if (Array.isArray(r.items)) return r.items;
+  if (Array.isArray(r.data)) return r.data;
+  if (Array.isArray(r.data?.items)) return r.data.items;
+  if (Array.isArray(r.data?.list)) return r.data.list;
+  if (Array.isArray(r.list)) return r.list;
+  if (Array.isArray(r.results)) return r.results;
+  return [];
+}
+
 function isAdultContent(text) {
   if (!text) return false;
   return ADULT_KEYWORDS_REGEX.test(text);
@@ -122,12 +134,12 @@ function getSearchVariants(query) {
 
 function processMovieboxItem(it, seenIds) {
   if (!it) return null;
-  const sid = String(it.subject_id || it.id || '');
+  const sid = String(it.subject_id || it.subjectId || it.id || '');
   if (!sid || sid === '0' || seenIds.has(sid)) return null;
 
   let itemTitle = it.name || it.title || '';
-  let badge = extractBadge(itemTitle, it.badge);
-  const slug = it.slug || '';
+  let badge = extractBadge(itemTitle, it.badge || it.cornerMark);
+  const slug = it.slug || it.detailPath || '';
   const country = it.country || '';
 
   const isHindi = /hindi/i.test(itemTitle) || /hindi/i.test(slug) || country === 'India' || /hindi/i.test(badge);
@@ -151,13 +163,13 @@ function processMovieboxItem(it, seenIds) {
   return {
     id: sid,
     title: itemTitle,
-    poster: it.poster_url || it.poster || '',
+    poster: it.poster_url || it.poster || it.cover || '',
     slug: slug,
     badge: badge.trim(),
     year: it.year || '',
     rating: it.rating ? String(it.rating) : '',
     source: 'nexmovies',
-    type: (it.subject_type === 2 || it.type === 'tv') ? 'tv' : 'movie'
+    type: (it.subject_type === 2 || it.type === 'tv' || it.subjectType === 2) ? 'tv' : 'movie'
   };
 }
 
@@ -189,8 +201,15 @@ function isRelevantSearchMatch(title, slug, query) {
 
 function calculateSearchRelevance(title, query) {
   if (!title || !query) return 0;
-  const cleanTitle = title.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
-  const cleanQuery = query.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  const cleanTitle = (title || '').toLowerCase().replace(/[:\-\–\(\)\[\]]+/g, ' ').replace(/\s+/g, ' ').trim();
+  const cleanQuery = (query || '')
+    .toLowerCase()
+    .replace(/\[[^\]]*\]/g, '')
+    .replace(/\([^\)]*\)/g, '')
+    .replace(/\b(in hindi|hindi dub|full movie|full episode|hindi|cam|hd|dvd|web-dl|dubbed|movie|series)\b/gi, '')
+    .replace(/[:\-\–\(\)\[\]]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim() || query.toLowerCase().replace(/[:\-\–\(\)\[\]]+/g, ' ').trim();
 
   if (cleanTitle === cleanQuery) return 1000;
   if (cleanTitle.startsWith(cleanQuery)) return 800;
@@ -221,16 +240,20 @@ async function searchMovieboxAPIWorker(query) {
     const encodedQ = encodeURIComponent(qStr);
 
     fetchPromises.push(
-      fetch(`https://moviebox-api-steel.vercel.app/search?q=${encodedQ}`)
-        .then(res => res.json())
-        .catch(() => null)
+      fetch(`https://moviebox-api-steel.vercel.app/search?q=${encodedQ}`, {
+        headers: {
+          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36',
+          'Accept': 'application/json'
+        }
+      }).then(res => res.json()).catch(() => null)
     );
 
     fetchPromises.push(
       fetch(`https://netfilm.world/wefeed-h5api-bff/search?q=${encodedQ}`, {
         headers: {
+          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36',
           'Accept': 'application/json, text/plain, */*',
-          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+          'Origin': 'https://moviebox.ph',
           'Referer': 'https://moviebox.ph/'
         }
       }).then(res => res.json()).catch(() => null)
@@ -240,14 +263,11 @@ async function searchMovieboxAPIWorker(query) {
   const results = await Promise.all(fetchPromises);
 
   for (const r of results) {
-    if (!r) continue;
-    const items = r.items || r.data?.items || r.data || [];
-    if (Array.isArray(items)) {
-      for (const it of items) {
-        const processed = processMovieboxItem(it, seenIds);
-        if (processed) {
-          allItems.push(processed);
-        }
+    const items = extractItemsList(r);
+    for (const it of items) {
+      const processed = processMovieboxItem(it, seenIds);
+      if (processed) {
+        allItems.push(processed);
       }
     }
   }
