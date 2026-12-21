@@ -438,6 +438,17 @@ app.get('/api/stream', async (req, res) => {
 // --- Adult Content & Search Relevance Filter Helpers ---
 const ADULT_KEYWORDS_REGEX = /\b(18\+|adult|porn|porno|sex|sexy|xxx|x-rated|nude|nudity|erotic|erotica|hentai|softcore|strip|desire|sensual|hot short|hot tv|hot series|uncensored)\b/i;
 
+function extractBadge(title, badge) {
+  if (badge) return badge;
+  if (!title) return '';
+  if (/hindi/i.test(title)) return 'Hindi';
+  if (/cam/i.test(title)) return 'CAM';
+  if (/4k/i.test(title)) return '4K';
+  if (/hd/i.test(title)) return 'HD';
+  if (/dub/i.test(title)) return 'Dubbed';
+  return '';
+}
+
 function isAdultContent(text) {
   if (!text) return false;
   return ADULT_KEYWORDS_REGEX.test(text);
