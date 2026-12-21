@@ -2192,16 +2192,18 @@ function getEmbedServers(type, id, se, ep) {
   if (type === 'tv') {
     return [
       { name: 'Server 1 (MultiEmbed)', url: `https://multiembed.mov/?video_id=${id}&tmdb=1&s=${s}&e=${e}&audio_lang=${langCode}&dub=${langCode}&ds_lang=${langCode}` },
-      { name: 'Server 2 (VidCore)', url: `https://vidcore.org/embed/tv/${id}/${s}/${e}${audioParams}` },
-      { name: 'Server 3 (YapGrid)', url: `https://yapgrid.com/embed/tv/${id}/${s}/${e}${audioParams}` },
+      { name: 'Server 2 (YapGrid)', url: `https://yapgrid.com/embed/tv/${id}/${s}/${e}${audioParams}` },
+      { name: 'Server 3 (VidCore)', url: `https://vidcore.org/embed/tv/${id}/${s}/${e}${audioParams}` },
       { name: 'Server 4 (2Embed)', url: `https://www.2embed.cc/embedtv/${id}&s=${s}&e=${e}&audio_lang=${langCode}` },
+      { name: 'Server 5 (VidSrc)', url: `https://vidsrc.cc/v2/embed/tv/${id}/${s}/${e}` },
     ];
   }
   return [
     { name: 'Server 1 (MultiEmbed)', url: `https://multiembed.mov/?video_id=${id}&tmdb=1&audio_lang=${langCode}&dub=${langCode}&ds_lang=${langCode}` },
-    { name: 'Server 2 (VidCore)', url: `https://vidcore.org/embed/movie/${id}${audioParams}` },
-    { name: 'Server 3 (YapGrid)', url: `https://yapgrid.com/embed/movie/${id}${audioParams}` },
+    { name: 'Server 2 (YapGrid)', url: `https://yapgrid.com/embed/movie/${id}${audioParams}` },
+    { name: 'Server 3 (VidCore)', url: `https://vidcore.org/embed/movie/${id}${audioParams}` },
     { name: 'Server 4 (2Embed)', url: `https://www.2embed.cc/embed/${id}?audio_lang=${langCode}` },
+    { name: 'Server 5 (VidSrc)', url: `https://vidsrc.cc/v2/embed/movie/${id}` },
   ];
 }
 
@@ -2233,6 +2235,14 @@ async function openDetail(source, type, id, slug) {
       <div class="detail-top">
         <div class="detail-player-wrap">
           <div class="buffer-tip-banner">💡 বেশি বাফার বা লোডিং হলে পেজটি একবার রিফ্রেশ দিন</div>
+          <div class="season-tabs server-tabs" id="serverTabs" style="margin-bottom:10px;display:flex;gap:8px;overflow-x:auto;">
+            <button class="season-tab server-tab active" data-server="main">Server 1 (Main API)</button>
+            <button class="season-tab server-tab" data-server="multiembed">Server 2 (MultiEmbed)</button>
+            <button class="season-tab server-tab" data-server="yapgrid">Server 3 (YapGrid)</button>
+            <button class="season-tab server-tab" data-server="vidcore">Server 4 (VidCore)</button>
+            <button class="season-tab server-tab" data-server="2embed">Server 5 (2Embed)</button>
+            <button class="season-tab server-tab" data-server="vidsrc">Server 6 (VidSrc)</button>
+          </div>
           <div class="player-wrap">
             <div class="player-frame" id="playerFrame">
               <div id="artplayer-app" class="skeleton-player" style="aspect-ratio:16/9;background:#111;display:flex;align-items:center;justify-content:center;color:#888;">
@@ -2821,8 +2831,10 @@ async function openDetail(source, type, id, slug) {
         const serverKey = btn.dataset.server;
 
         if (serverKey === 'main') {
-          if (window.__currentStream) {
+          const frame = document.getElementById('playerFrame');
+          if (frame) {
             destroyPlayers();
+            frame.innerHTML = '<div id="artplayer-app" style="width:100%;aspect-ratio:16/9;border-radius:12px;overflow:hidden;"></div>';
             initArtPlayer();
           }
         } else {
@@ -2844,13 +2856,14 @@ async function openDetail(source, type, id, slug) {
           const resolvedId = targetTmdbId || id;
           const servers = getEmbedServers(isTv ? 'tv' : 'movie', resolvedId, (savedProgress?.se || 1), (savedProgress?.ep || 1));
           let targetServer = servers[0];
-          if (serverKey === 'yapgrid') targetServer = servers[0];
-          else if (serverKey === 'vidcore') targetServer = servers[1] || servers[0];
-          else if (serverKey === 'multiembed') targetServer = servers[2] || servers[0];
+          if (serverKey === 'multiembed') targetServer = servers[0];
+          else if (serverKey === 'yapgrid') targetServer = servers[1] || servers[0];
+          else if (serverKey === 'vidcore') targetServer = servers[2] || servers[0];
           else if (serverKey === '2embed') targetServer = servers[3] || servers[0];
+          else if (serverKey === 'vidsrc') targetServer = servers[4] || servers[0];
 
           destroyPlayers();
-          initEmbedPlayer(targetServer.url, servers);
+          initEmbedPlayer(targetServer.url);
         }
       });
     });
@@ -2909,26 +2922,9 @@ async function openDetail(source, type, id, slug) {
 }
 
 // --- Embed player (iframe) ---
-function initEmbedPlayer(src, servers) {
+function initEmbedPlayer(src) {
   const frame = document.getElementById('playerFrame');
   if (!frame) return;
-
-  let serverBtnsHtml = '';
-  if (servers.length > 1) {
-    serverBtnsHtml = `<div class="server-selector" id="serverSelector">
-      ${servers.map((s, i) => `<button class="server-btn${i === 0 ? ' active' : ''}" data-url="${s.url}">${s.name || s.label}</button>`).join('')}
-    </div>`;
-  }
-
-  const playerWrap = frame.closest('.player-wrap');
-  if (playerWrap) {
-    const existingSelector = playerWrap.querySelector('#serverSelector');
-    if (existingSelector) existingSelector.remove();
-    if (serverBtnsHtml) {
-      playerWrap.insertAdjacentHTML('afterbegin', serverBtnsHtml);
-      bindEmbedServerButtons();
-    }
-  }
 
   frame.innerHTML = `<iframe id="movie-iframe" src="${src}" allowfullscreen allow="autoplay; fullscreen; picture-in-picture" style="width:100%;aspect-ratio:16/9;border:none;border-radius:12px;"></iframe>`;
 
