@@ -132,6 +132,55 @@ async function runClientSideStreamBridge(subjectId, slug, se, ep) {
   return null;
 }
 
+// Client-Side Direct Search Bridge (Fetches directly using user's real browser IP)
+async function runClientSideSearchBridge(query) {
+  if (!query || query.trim().length < 2) return [];
+  const q = query.trim();
+  const searchQueries = [q, `${q} Hindi`, `${q} CAM`].filter(Boolean);
+
+  try {
+    const responses = await Promise.all(
+      searchQueries.map(qStr =>
+        fetch(`https://netfilm.world/wefeed-h5api-bff/search?q=${encodeURIComponent(qStr)}`, {
+          headers: {
+            'Accept': 'application/json, text/plain, */*',
+            'Referer': 'https://moviebox.ph/'
+          }
+        }).then(r => r.json()).catch(() => ({ data: [] }))
+      )
+    );
+
+    const rawItems = [];
+    responses.forEach(res => {
+      const list = res?.data || res?.items || [];
+      if (Array.isArray(list)) rawItems.push(...list);
+    });
+
+    const results = [];
+    const seen = new Set();
+    for (const it of rawItems) {
+      const id = String(it.subjectId || it.subject_id || '');
+      if (id && id !== '0' && !seen.has(id)) {
+        seen.add(id);
+        results.push({
+          id: id,
+          title: it.name || it.title || 'Untitled',
+          poster: it.posterUrl || it.poster_url || it.cover?.url || '',
+          slug: it.detailPath || it.slug || '',
+          badge: it.badge || '',
+          year: it.releaseDate ? String(it.releaseDate).substring(0, 4) : (it.year || ''),
+          rating: it.imdbRatingValue || it.rating || '',
+          source: 'nexmovies',
+          type: it.subjectType === 2 || it.subject_type === 2 ? 'tv' : 'movie'
+        });
+      }
+    }
+    return results;
+  } catch (e) {
+    return [];
+  }
+}
+
 // Stop any running server-side transcode session
 function stopCurrentTranscode() {
   if (window.__transcodeId) {
@@ -1954,12 +2003,36 @@ async function loadMoreGenre() {
 
 async function searchMovies(query) {
   showLoading();
-  const data = await apiFetch(`/api/search?q=${encodeURIComponent(query)}`);
-  const movies = data.movies || [];
-  if (!movies.length) {
+
+  // Parallel fetch: Backend Search API + Direct Client-Side Netfilm/Moviebox H5 Search
+  const searchPromises = [
+    apiFetch(`/api/search?q=${encodeURIComponent(query)}`).catch(() => ({ movies: [] })),
+    runClientSideSearchBridge(query).catch(() => [])
+  ];
+
+  const [backendData, clientSideItems] = await Promise.all(searchPromises);
+  const backendMovies = (backendData && backendData.movies) ? backendData.movies : [];
+
+  // Merge client-side items (uses user's real browser residential IP context!)
+  const seenIds = new Set(backendMovies.map(m => m.id));
+  const seenTitles = new Set(backendMovies.map(m => (m.title || '').toLowerCase().replace(/[^a-z0-9]+/g, '')));
+  const finalMovies = [...backendMovies];
+
+  if (Array.isArray(clientSideItems)) {
+    for (const item of clientSideItems) {
+      const cleanTitle = (item.title || '').toLowerCase().replace(/[^a-z0-9]+/g, '');
+      if (item.id && !seenIds.has(item.id) && !seenTitles.has(cleanTitle)) {
+        seenIds.add(item.id);
+        seenTitles.add(cleanTitle);
+        finalMovies.push(item);
+      }
+    }
+  }
+
+  if (!finalMovies.length) {
     contentArea.innerHTML = `<div class="no-results"><p>No results for "${esc(query)}"</p></div>`;
   } else {
-    contentArea.innerHTML = `<div class="movie-row"><div class="row-header"><h2 class="row-title">🔍 "${esc(query)}" — ${movies.length} results</h2></div><div class="movie-grid">${movies.map(renderCard).join('')}</div></div>`;
+    contentArea.innerHTML = `<div class="movie-row"><div class="row-header"><h2 class="row-title">🔍 "${esc(query)}" — ${finalMovies.length} results</h2></div><div class="movie-grid">${finalMovies.map(renderCard).join('')}</div></div>`;
     attachCardListeners();
   }
   hideLoading();
