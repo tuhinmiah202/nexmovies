@@ -268,7 +268,7 @@ app.get('/api/home', async (req, res) => {
     try {
       const r = await fetch(`${API_URL}/home`, { signal: controller.signal }).then(res => res.json());
       clearTimeout(timer);
-      if (Array.isArray(r.sections) && r.sections.length > 0) {
+      if (Array.isArray(r?.sections) && r.sections.length > 0) {
         return r.sections.map(s => ({
           title: s.section,
           items: (s.items || []).map(it => ({
@@ -277,15 +277,31 @@ app.get('/api/home', async (req, res) => {
         }));
       }
     } catch (e) { clearTimeout(timer); }
+
+    // Fallback: Fetch directly from Netfilm H5 API
+    const controller2 = new AbortController();
+    const timer2 = setTimeout(() => controller2.abort(), 6000);
+    try {
+      const h5Res = await fetch('https://netfilm.world/wefeed-h5api-bff/home', {
+        signal: controller2.signal,
+        headers: { 'Accept': 'application/json', 'Referer': 'https://moviebox.ph/' }
+      }).then(res => res.json());
+      clearTimeout(timer2);
+      const list = h5Res?.data?.sections || h5Res?.sections || [];
+      if (Array.isArray(list) && list.length > 0) {
+        return list.map(s => ({
+          title: s.section || s.title || 'Popular',
+          items: (s.items || []).map(it => ({
+            id: it.subjectId || it.subject_id, title: it.name || it.title, poster: it.posterUrl || it.poster_url || it.cover?.url, slug: it.detailPath || it.slug, badge: it.badge || '', source: 'nexmovies', type: (it.subjectType === 2 || it.subject_type === 2) ? 'tv' : 'movie', backdrop: it.imageUrl || it.posterUrl
+          }))
+        }));
+      }
+    } catch (e) { clearTimeout(timer2); }
+
     return null;
   }
 
   let sections = await fetchHome();
-  if (!sections || !sections.length) {
-    await sleep(400);
-    sections = await fetchHome();
-  }
-
   res.json({ sections: sections || [] });
 });
 

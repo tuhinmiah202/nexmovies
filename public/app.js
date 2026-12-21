@@ -864,8 +864,6 @@ async function loadPage() {
     return;
   }
 
-  showLoading();
-  contentArea.innerHTML = '';
   if (currentSection) {
     await loadSectionPage(currentSection);
   } else if (currentPage === 'home') {
@@ -1122,27 +1120,20 @@ async function loadHomePage() {
   let data = null;
   let rec = null;
 
-  for (let attempt = 1; attempt <= 3; attempt++) {
-    try {
-      const results = await Promise.all([
-        apiFetch('/api/home'),
-        apiFetch('/api/recent-movies')
-      ]);
-      data = results[0];
-      rec = results[1];
-      if (data && Array.isArray(data.sections) && data.sections.length > 0) {
-        break; // Successfully got home sections
-      }
-    } catch (e) {}
-    await new Promise(r => setTimeout(r, 500)); // Cold start delay
-  }
+  try {
+    const results = await Promise.all([
+      apiFetch('/api/home'),
+      apiFetch('/api/recent-movies')
+    ]);
+    data = results[0];
+    rec = results[1];
+  } catch (e) {}
 
-  const sections = (data && data.sections) ? data.sections : [];
+  const sections = (data && data.sections && data.sections.length > 0) ? data.sections : [];
 
   if (!sections.length) {
     if (!hasRenderedCache) {
-      contentArea.innerHTML = '<div class="no-results"><p>Loading content, please wait...</p></div>';
-      setTimeout(() => loadHomePage(), 1500); // Retry load
+      contentArea.innerHTML = '<div class="no-results"><p>Unable to load home page. <button class="back-btn" style="margin-left:12px;" onclick="loadHomePage()">Retry</button></p></div>';
     }
     return;
   }
